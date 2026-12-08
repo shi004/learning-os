@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "learning-core"
+version = "0.3.0"
+description = "Local-first FSRS-6 scheduling, prerequisite DAG, Obsidian sync, and offline Learning Studio MCP server for LearningOS"
+readme = "../README.md"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.12,<3.14"
+keywords = ["mcp", "fsrs", "spaced-repetition", "obsidian", "learning", "education", "ai-tutor"]
+dependencies = [
+    "fsrs>=6.0.0",
+    "mcp>=1.30.0,<2.0.0",
+    "pypdf>=5.0.0",
+    "pyyaml>=6.0.2",
+]
+
+[project.urls]
+Homepage = "https://github.com/shi004/learning-os"
+Repository = "https://github.com/shi004/learning-os"
+Issues = "https://github.com/shi004/learning-os/issues"
+
+[project.scripts]
+learning-core-mcp = "learning_core.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/learning_core"]
+artifacts = ["src/learning_core/assets/studio.html"]

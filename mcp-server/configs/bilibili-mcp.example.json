@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "bilibili-mcp": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@xzxzzx/bilibili-mcp@latest"
+      ]
+    }
+  },
+  "_notes": [
+    "Copy the bilibili-mcp entry under mcpServers into your MCP client.",
+    "Call get_credential_setup_instructions for first-time guidance, then enter Cookie values only in the local terminal setup prompts. Keep Cookies out of chat, configuration files, and Git.",
+    "Local faster-whisper is off by default. Keep fallback_to_asr=false unless the user opts in and has set up a local ASR model."
+  ]
+}

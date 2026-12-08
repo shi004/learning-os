@@ -1,0 +1,19 @@
+{
+  "name": "learning-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "katex": "^0.19.1",
+    "mermaid": "11.17.2",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/katex": "^0.16.8",
+    "esbuild": "0.28.2"
+  }
+}

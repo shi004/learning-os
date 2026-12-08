@@ -1,0 +1,243 @@
+<div align="center">
+
+# LearningOS
+
+**Local-first AI learning operating system combining a deterministic FSRS-6 & DAG MCP core, Obsidian Markdown/Canvas knowledge vault, offline interactive Learning Studio, and modular pedagogical Skills.**
+
+**English** | [简体中文](README.zh-CN.md)
+
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+[![Python 3.12–3.13](https://img.shields.io/badge/Python-3.12%20%7C%203.13-3776AB.svg)](mcp-server/pyproject.toml)
+[![MCP Compatible](https://img.shields.io/badge/Protocol-MCP_stdio-00A86B.svg)](docs/architecture.md)
+[![Local First](https://img.shields.io/badge/Storage-SQLite_FTS5_%2B_Obsidian-7C3AED.svg)](docs/architecture.md)
+
+</div>
+
+---
+
+## Why LearningOS?
+
+Empirical studies show that unconstrained AI tutors can raise practice scores while **hurting closed-book retention and debugging skills** through cognitive offloading. Meanwhile, open-source AI learning tools often force an uncomfortable trade-off:
+- **Heavy full-stack platforms** duplicate note-taking and vector databases outside your existing workflow.
+- **Host-coupled plugins** lock your progress inside a single client UI.
+- **Stateless prompt skills** lose FSRS scheduling, prerequisite tracking, and mistake history across sessions.
+
+**LearningOS** takes a decoupled, local-first middle path:
+- **Pedagogy lives in modular Skills (`learning-coach`)**: Socratic inquiry, binary-search diagnostic probing, 4-step fading worked examples, Feynman teach-back, and an opt-in non-blocking coding companion.
+- **Deterministic cognitive state lives in a compact Python MCP server (`learning-core`)**: FSRS-6 scheduling, prerequisite DAG backtracking, 0-token misconception triage, 3-round stuck fuse, 12-hour independent retest gating, and 0-token knowledge-base auditing—without burning LLM tokens on bookkeeping.
+- **Human-readable notes live in Obsidian**: Course lectures, concept notes, two-column mistake logs, and `.canvas` maps stay transparent Markdown/JSON files you own forever.
+- **Interactive UI is optional and 100% offline**: `Learning Studio` compiles into a single self-contained HTML MCP App (zero external requests) for MCP-Apps-capable hosts, while `headless` mode exposes only the 18 core tools for terminal/CLI workflows or whenever you want a leaner tool surface.
+
+```mermaid
+flowchart LR
+    Host["MCP Host (Antigravity / DeepSeek Harness / Claude Code / Codex / Claude Desktop)"]
+    Skill["learning-coach Skill (SKILL.md + references/)"]
+    MCP["learning-core MCP (25 tools default / 18 headless)"]
+    Studio["Learning Studio (Offline Single-File HTML)"]
+    DB[("SQLite v4 + FTS5 trigram")]
+    Vault[("Obsidian Vault (Markdown + .canvas)")]
+    Bili["Optional: bilibili-mcp & bili_media.py"]
+
+    Host --- Skill
+    Host <--> MCP
+    Host -. "MCP App host" .- Studio
+    Studio <--> MCP
+    MCP <--> DB
+    MCP <--> Vault
+    Bili -. "Transcripts / Frames / SRT" .-> MCP
+```
+
+---
+
+## Learning Studio Preview
+
+Learning Studio runs completely offline inside MCP-App-capable hosts (precompiled `studio.html` is included—**no Node.js required** for regular users). All screenshots below use synthetic demo data:
+
+| Today's Interleaved Queue & JOL | Knowledge Graph (Subjects & Prerequisite DAG) |
+| :---: | :---: |
+| ![Learning Studio Today View](docs/images/studio-today.png) | ![Learning Studio Knowledge Graph](docs/images/studio-graph.png) |
+| **FSRS-6 Insights & 12h Retest Gate** | **Two-Column Mistake & Misconception Ledger** |
+| ![Learning Studio FSRS Analytics](docs/images/studio-analytics.png) | ![Learning Studio Mistake Ledger](docs/images/studio-mistakes.png) |
+
+<details>
+<summary><strong>Course Lectures View (Step Mode, Cloze Masking, KaTeX/Mermaid, Quote-to-Tutor Dock)</strong></summary>
+<br />
+
+![Learning Studio Course Lectures](docs/images/studio-lectures.png)
+
+</details>
+
+---
+
+## Core Capabilities
+
+- **FSRS-6 Scheduling & Truth Hygiene**: Dynamic scaffolding selection (`worked → faded → variant → mixed`), LRU rotation of recently attempted cards, `review_log_json` persistence, `is_simulated` separation so demonstrations never pollute real mastery, heavy-hint lapse handling (`hint_tier_used >= 2`), JOL confidence calibration, 3-round stuck fuse, and a minimum 12-hour independent retest gate before mastery unlock.
+- **SQLite + FTS5 Trigram Search**: Automatic idempotent schema management, exact-ID-first knowledge lookup, and full-text trigram search across concepts, cards, lecture headings/bodies/Q&A, and source materials (works reliably for short CJK and English queries without fragile free-text deck names).
+- **Cross-Subject Misconceptions & 0-Token Linting**: `audit_knowledge_base` inspects uncovered concepts, repeated lapses, unreviewed cards, resolvable misconceptions, broken lecture attachments, and stale sync paths. Verified fixes close via `resolve_misconception` and automatically reopen on real recurrence.
+- **Lossless Obsidian Sync & Course Lectures**: Syncs dashboards, active-first misconception ledgers, concept notes (preserving user text outside auto-block markers), two-column mistake logs, and `.canvas` graphs (preserving user-drawn nodes, edges, and labels). Supports SHA-256 incremental lecture indexing, attachments, and journaled batch renumbering (`rename_lectures` with `dry_run=True` preview).
+- **Multi-Format Source & Course Transcript Ingestion**: Ingests PDF, Markdown, TXT, `.srt`, `.vtt`, Bilibili subtitle JSON, Feishu/Tingwu exports, and Bilibili transcripts/comments with `data_trust: "untrusted_excerpt"` tagging and page/timestamp jump URLs (`?p=X&t=SEC`).
+- **Modular `learning-coach` Skill**: Compact router (`SKILL.md`) with on-demand reference guides for curriculum decomposition, Socratic training loops, 6-dimension question QA, lecture workflows, Bilibili long-course pacing, Obsidian schema, and an opt-in non-blocking coding sidecar.
+
+---
+
+## Quick Start
+
+### 1. Prerequisites
+- Python **3.12** or **3.13** and [`uv`](https://docs.astral.sh/uv/)
+- [Obsidian](https://obsidian.md/) (recommended for reading/editing your local vault)
+- An MCP-compatible AI host (Antigravity, DeepSeek Harness, Claude Code, Codex, Claude Desktop, Cherry Studio, etc.)
+- *Optional*: Node.js 20+ (only if modifying `studio_ui/`), `FFmpeg` + `yt-dlp` (only for `scripts/bili_media.py frames` / `asr`)
+
+### 2. Install the MCP Server
+
+```bash
+git clone https://github.com/shi004/learning-os.git
+cd learning-os
+uv --directory mcp-server sync --frozen
+```
+
+*(Prebuilt `mcp-server/src/learning_core/assets/studio.html` is bundled, so you do not need Node.js to use Learning Studio.)*
+
+### 3. Register `learning-core` in Your MCP Host
+
+Copy and adapt [mcp-server/configs/learning-core.mcp.example.json](mcp-server/configs/learning-core.mcp.example.json):
+
+- **macOS / Linux executable**: `/path/to/learning-os/mcp-server/.venv/bin/learning-core-mcp`
+- **Windows executable**: `C:\path\to\learning-os\mcp-server\.venv\Scripts\learning-core-mcp.exe`
+
+```json
+{
+  "mcpServers": {
+    "learning-core": {
+      "command": "/path/to/learning-os/mcp-server/.venv/bin/learning-core-mcp",
+      "args": [],
+      "env": {
+        "LEARNING_HOST_PROFILE": "antigravity"
+      }
+    }
+  }
+}
+```
+
+> **Host profiles**:
+> - `antigravity` *(default)*: Exposes **25 tools** (**19 model-visible** + **6 panel-only** for Learning Studio) and the offline Studio HTML MCP App resource (`ui://`). Use this on hosts that render MCP Apps (such as Antigravity or other MCP-Apps-capable clients).
+> - `headless`: Exposes **18 model-visible tools** (omits Studio tools and HTML resource) for CLI-first workflows, hosts without MCP App rendering, or whenever you want a leaner tool surface.
+
+### 4. Enable the `learning-coach` Skill & Open Vault
+1. Copy or symlink [mcp-server/skills/learning-coach/](mcp-server/skills/learning-coach/) into your host's skills directory (e.g., `~/.gemini/config/skills/learning-coach`, `~/.dsh/skills/learning-coach`, `~/.claude/skills/learning-coach`, or `~/.codex/skills/learning-coach`).
+2. Open `~/LearningOS/vault` (or your custom `LEARNING_VAULT_PATH`) as a local vault in Obsidian.
+
+### Environment Variables
+
+| Variable | Behavior |
+| --- | --- |
+| `LEARNING_DB_PATH` | SQLite database path (default: `~/LearningOS/data/state.db`) |
+| `LEARNING_VAULT_PATH` | Obsidian Vault path (default: `~/LearningOS/vault`) |
+| `LEARNING_HOST_PROFILE` | `antigravity` (default, 25 tools) or `headless` (18 tools, no Studio UI) |
+| `LEARNING_DISABLED_TOOLS` | Comma-separated tool names or globs, e.g. `studio_*,open_learning_studio` |
+| `LEARNING_READ_ONLY` | `1`, `true`, or `yes` enables read-only mode (initialize/migrate DB with writable mode first) |
+| `LEARNING_STUDIO_HTML` | Optional override path to a custom local `studio.html` (reloads on file change) |
+
+---
+
+## Optional: Bilibili Courses & Local Media Helper
+
+LearningOS optionally pairs with [`@xzxzzx/bilibili-mcp`](https://github.com/XZXZZX-Ai/bilibili-mcp) (see [bilibili-mcp.example.json](mcp-server/configs/bilibili-mcp.example.json) and [bilibili-course.md](mcp-server/skills/learning-coach/references/bilibili-course.md)) for multi-part course outlines, subtitles, and timestamped learner comments.
+- Run `get_credential_setup_instructions` on first setup and enter cookies only in the local terminal hidden prompt—**never place cookies in chat, config files, or Git**.
+- For courses without native subtitles or needing board/slide frames, use the standalone `mcp-server/scripts/bili_media.py` CLI (`sprite` uses public preview tiles; `frames` and `asr` require `FFmpeg` and `yt-dlp`):
+
+```bash
+python mcp-server/scripts/bili_media.py sprite BV1xx411c7mD --page 3
+python mcp-server/scripts/bili_media.py frames "https://www.bilibili.com/video/BV1xx411c7mD?p=3" --at 05:20,12:45
+python mcp-server/scripts/bili_media.py asr BV1xx411c7mD --page 3 --provider openai_compat
+```
+
+Cloud ASR reads `LEARNING_ASR_API_BASE`, `LEARNING_ASR_API_KEY`, and `LEARNING_ASR_MODEL` from your local environment (`openai_compat`, `siliconflow`, `aliyun` presets supported; HTTPS enforced for non-loopback hosts). See [SECURITY.md](SECURITY.md) for credential isolation guarantees.
+
+---
+
+## Documentation & Ecosystem Research
+
+- **[System Architecture (`docs/architecture.md`)](docs/architecture.md)** — Module map, SQLite v4 schema, Obsidian `00`–`06` vault layout, Studio build model, and security boundaries.
+- **[2026 AI Learning Ecosystem Landscape Research (`docs/research/ai-learning-ecosystem-research.md`, in Chinese)](docs/research/ai-learning-ecosystem-research.md)** — A comprehensive community research report (assisted by Gemini Deep Research, curated with 4 high-resolution charts) covering empirical cognitive science RCTs, MCP vs. CLI+Skill token overhead, Agent Skills, Obsidian/Zotero/Anki/LMS/browser plugins, security threats, and 5 practical learner stacks.
+- **[Acknowledgments & Design Inspirations (`ACKNOWLEDGMENTS.md`)](ACKNOWLEDGMENTS.md)** — Transparent attribution of every community project and pedagogical principle that inspired LearningOS.
+- **[Contributing (`CONTRIBUTING.md`)](CONTRIBUTING.md)** & **[Security Policy (`SECURITY.md`)](SECURITY.md)**.
+
+---
+
+## Development, Build & Testing
+
+All tests run against isolated temporary databases and vaults without touching personal data.
+
+```bash
+# Python test suite & real stdio MCP smoke tests
+uv --directory mcp-server run pytest -q
+uv --directory mcp-server run python scripts/smoke_stdio.py
+LEARNING_HOST_PROFILE=headless uv --directory mcp-server run python scripts/smoke_stdio.py
+
+# Rebuild Learning Studio bundle & run offline Chromium UI tests (requires Node.js + Chromium)
+npm --prefix mcp-server/studio_ui ci
+node mcp-server/studio_ui/build.mjs
+node mcp-server/tests/test_studio_ui.mjs
+```
+
+> **Windows PowerShell note**: Set `$env:UV_NO_SYNC = "true"` before running `uv run` if your MCP host currently holds `.venv` open.
+
+---
+
+## Repository Layout
+
+```text
+learning-os/
+├── README.md / README.zh-CN.md
+├── LICENSE / THIRD_PARTY_NOTICES.md / ACKNOWLEDGMENTS.md
+├── CONTRIBUTING.md / SECURITY.md
+├── docs/
+│   ├── architecture.md
+│   ├── images/                            # Sanitized demo screenshots of Learning Studio
+│   └── research/
+│       └── ai-learning-ecosystem-research.md
+└── mcp-server/
+    ├── configs/                           # Portable learning-core & optional Bilibili MCP templates
+    ├── pyproject.toml / uv.lock
+    ├── scripts/                           # bili_media.py & smoke_stdio.py
+    ├── skills/learning-coach/             # Compact SKILL.md router + on-demand references/
+    ├── src/learning_core/
+    │   ├── config.py / server.py / db.py
+    │   ├── dag.py / scheduler.py / triage.py / lint.py
+    │   ├── lectures.py / lecture_rename_journal.py / sources.py / obsidian_sync.py
+    │   ├── studio.py / graph_layout.py
+    │   └── assets/studio.html             # Prebuilt offline Learning Studio bundle
+    ├── studio_ui/                         # Modular TypeScript app & esbuild script
+    └── tests/                             # pytest, real stdio smoke, and Chromium UI tests
+```
+
+---
+
+## Acknowledgments
+
+LearningOS is an independent, clean-room implementation inspired by ideas from the open-source AI learning and spaced-repetition community, including:
+
+| Inspiration | Area |
+| --- | --- |
+| [`open-spaced-repetition/py-fsrs`](https://github.com/open-spaced-repetition/py-fsrs) | FSRS-6 spaced-repetition scheduling core |
+| [`klutometis/srs-mcp`](https://github.com/klutometis/srs-mcp) | "Search, not Decks" FTS recall principle |
+| [`yoli-mi/good-learning`](https://github.com/yoli-mi/good-learning) | 4-step fading worked-example ladder & `is_simulated` truth hygiene |
+| [`EricWang1358/dsh-web-studyhub`](https://github.com/EricWang1358/dsh-web-studyhub) | 0-token deterministic triage, 3-round stuck fuse & 6-dimension question QA |
+| [`RCliang/dsh-learning-space`](https://github.com/RCliang/dsh-learning-space) | Binary-search boundary probing, unconditional truths & misconception distractors |
+| [`Miaotofu01/Study-Mate`](https://github.com/Miaotofu01/Study-Mate) | Cross-subject misconception ledger & source/reference separation |
+| [`lfnovo/open-cognition`](https://github.com/lfnovo/open-cognition) | Tutor vs. manager persona separation & `1 card = 1 concept` atomicity |
+| [`rudrasatani13/vibe-learn`](https://github.com/rudrasatani13/vibe-learn) | Non-blocking coding sidecar at natural pause points |
+| [`zhang1024899756/dsh-bili-learner`](https://github.com/zhang1024899756/dsh-bili-learner) | Single-pass transcript reading & remote Range frame seeking |
+| [`HKUDS/DeepTutor`](https://github.com/HKUDS/DeepTutor) & [`d-wwei/learn-anything`](https://github.com/d-wwei/learn-anything) | Inspectable learner state, `health_check` diagnostics & multi-angle concept dissection |
+| [`XZXZZX-Ai/bilibili-mcp`](https://github.com/XZXZZX-Ai/bilibili-mcp) | Optional external Bilibili MCP integration |
+
+See [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) for full details and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependency licenses.
+
+---
+
+## License
+
+Copyright (c) 2026 LearningOS Contributors.
+
+This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE) for full terms. You are free to use, study, modify, and share this software for personal or open-source projects, provided any modified versions (including network/SaaS deployments) are also released under AGPL-3.0.

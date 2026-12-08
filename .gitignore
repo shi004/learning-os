@@ -1,0 +1,24 @@
+# Personal learning state & Obsidian notes (never commit to Git)
+/data/
+/vault/
+
+# Python virtual environments, caches & build artifacts
+**/.venv/
+**/.pytest_cache/
+**/__pycache__/
+**/*.py[cod]
+**/*.egg-info/
+**/dist/
+**/build/
+
+# Frontend dependencies & temporary files (Phase 1.5+)
+**/node_modules/
+**/*.tmp
+**/.env
+**/.env.*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

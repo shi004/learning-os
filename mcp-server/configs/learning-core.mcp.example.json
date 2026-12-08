@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "learning-core": {
+      "command": "/path/to/learning-os/mcp-server/.venv/bin/learning-core-mcp",
+      "args": [],
+      "env": {
+        "LEARNING_HOST_PROFILE": "antigravity"
+      }
+    }
+  },
+  "_notes": [
+    "Windows executable path: C:\\path\\to\\learning-os\\mcp-server\\.venv\\Scripts\\learning-core-mcp.exe",
+    "By default, data and Obsidian notes are stored at ~/LearningOS/data/state.db and ~/LearningOS/vault.",
+    "Optionally set LEARNING_DB_PATH and LEARNING_VAULT_PATH to override storage locations.",
+    "For CLI-first workflows, hosts without MCP App rendering, or leaner tool budgets, set LEARNING_HOST_PROFILE to \"headless\" (18 tools, omits Studio UI)."
+  ]
+}

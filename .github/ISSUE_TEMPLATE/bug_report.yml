@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a reproducible bug in learning-core MCP, Learning Studio, bili_media.py, or learning-coach Skill
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting a bug! Please remove any personal learning notes, cookies, or API keys before submitting.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - learning-core MCP Server (Python / SQLite / FSRS / DAG)
+        - Obsidian Vault & Canvas Sync
+        - Learning Studio UI (studio.html / studio_ui)
+        - Source Library & Transcripts / bili_media.py
+        - learning-coach Skill (SKILL.md / references)
+        - Documentation / Setup
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Configure ...
+        2. Run ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - OS: Windows 11 / macOS / Linux
+        - Python version: 3.13
+        - MCP Host: Antigravity / DeepSeek Harness / Claude Code / Codex / Claude Desktop / etc.
+        - LEARNING_HOST_PROFILE: antigravity / headless
+    validations:
+      required: true
