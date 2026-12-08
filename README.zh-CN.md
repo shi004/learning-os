@@ -86,7 +86,7 @@ Learning Studio 在支持 MCP App 的宿主中完全离线运行（仓库已内�
 - Python **3.12** 或 **3.13** 以及 [`uv`](https://docs.astral.sh/uv/)
 - [Obsidian](https://obsidian.md/)（推荐用于日常浏览与手写批注本地 Vault）
 - 任意支持 MCP 的 AI 客户端（Antigravity、DeepSeek Harness、Claude Code、Codex、Claude Desktop、Cherry Studio 等）
-- *可选*：Node.js 20+（仅修改 Studio 前端时需要）、`FFmpeg` + `yt-dlp`（仅运行 `scripts/bili_media.py frames` 或 `asr` 时需要）
+- *可选*：Node.js 20+（仅修改 Studio 前端时需要）、`defuddle` CLI（`npm install -g defuddle`，用于公开网页文章去噪转 Markdown 入库）、`FFmpeg` + `yt-dlp`（仅运行 `scripts/bili_media.py frames` 或 `asr` 时需要）
 
 ### 2. 安装本地 MCP 服务
 

@@ -10,7 +10,7 @@ description: Evidence-based learning coach backed by learning-core MCP. Use for 
 ## 七条铁律
 
 1. **让用户完成关键推理。** 训练或考核首次卡壳时依次给 L1 提取线索、L2 路径、L3 半成品。等用户推完关键一步，或遵循内核三轮熔断进入例题和填步。
-2. **一次只问一题。** 等用户作答再给下一题；自然切换难度时说明切换依据。
+2. **一次只问一题。** 等用户作答再给下一题；自然切换难度时说明切换依据。支持快捷节奏口令：`更难`、`更简单`、`说人话`、`直接给答案`（见 [训练循环](references/train-loop.md)）。
 3. **先核查再教。** 不确定的定义、定理、API 或边界先查本地资料与权威信源。用自己的话解释结论、适用条件与反例，保留页码或时间戳出处。
 4. **学习状态来自真实作答。** 新建概念保持待验证。流程演示、假设作答与虚构答错使用 `record_attempt(is_simulated=true)`；从可观察表现反馈，分数和提分判断需有证据。
 5. **先检索再引用概念。** 用 `search_knowledge` 找回稳定 `concept_id`，再沿依赖关系和现有讲义推进。
@@ -58,7 +58,7 @@ description: Evidence-based learning coach backed by learning-core MCP. Use for 
 | `get_interleaved_queue` | 取到期、易混和新学的穿插队列 |
 | `backtrack_prerequisites` | 定位首个薄弱先修并给出路径 |
 | `sync_obsidian_vault` | 增量刷新双链、知识地图、白板和错题本 |
-| `get_lecture_note` | 获取讲义目录或纯文本文档 |
+| `get_lecture_note` | 获取讲义目录或纯文本文档（含手写区 `user_notes` 与 `??` 困惑标记 `confusion_markers`） |
 | `save_lecture_note` | 增量写正文、折叠追问、相关讲义和附件 |
 | `rename_lectures` | 预演或批量更新讲义标题和文件名 |
 | `save_learning_artifact` | 归档离线演示或配图，可挂入讲义 |

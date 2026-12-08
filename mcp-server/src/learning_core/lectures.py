@@ -8,7 +8,7 @@ import stat
 import unicodedata
 from collections import Counter, defaultdict
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from html import escape, unescape
 from pathlib import Path, PurePosixPath
 
@@ -48,6 +48,7 @@ TITLE_LITERAL = r"\\.|(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)"
 TITLE_SEPARATORS = re.compile(TITLE_LITERAL + r"|(?P<joined>[^\W_]+(?:(?:\\_|_+)[^\W_]+)+)")
 CJK = re.compile(r"[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\U00020000-\U000323af]")
 ATTACHMENT_LINK = re.compile(r"(?P<prefix>- |!)\[\[(?P<path>[^|\]]+)(?:\|(?P<alias>.*))?\]\]")
+CONFUSION_LINE = re.compile(r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:>[ \t]*)*(?:\?\?|？？)[ \t]*(\S.*)$")
 IMAGE_TYPES = {
     ".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".svg": "svg+xml", ".gif": "gif",
 }
@@ -67,6 +68,8 @@ class _Lecture:
     original: bytes
     user_notes_present: bool
     declared_related_ids: list[str]
+    user_notes: str = ""
+    confusion_markers: list[dict] = field(default_factory=list)
 
 
 class _InvalidManagedLecture(ValueError):
@@ -278,6 +281,25 @@ def _fence_step(fence, line):
     return fence
 
 
+def _extract_confusion_markers(user_notes, sections):
+    markers = []
+    sources = [("user_notes", user_notes)] if user_notes else []
+    sources.extend((item["heading"], item["body"]) for item in sections if item.get("body"))
+    for location, text in sources:
+        fence = None
+        for line in text.splitlines():
+            next_fence = _fence_step(fence, line)
+            if next_fence != fence:
+                fence = next_fence
+                continue
+            if fence:
+                continue
+            matched = CONFUSION_LINE.match(line)
+            if matched:
+                markers.append({"location": location, "question": matched.group(1).strip()})
+    return markers
+
+
 def _managed_parts(block):
     """Read our section separators, or standard Markdown headings in older notes."""
     lines = block.split("\n")
@@ -373,7 +395,8 @@ def _read_note(original, relative, subject, wanted_id=None, *, strict=False):
         return None
     body = raw[match.end():]
     opening = opening_start = block = None
-    user_notes_present = bool(body.strip())
+    user_notes = body.strip()
+    user_notes_present = bool(user_notes)
     for marker in _body_markers(body):
         if marker[1] == START:
             if strict and opening is not None:
@@ -385,12 +408,16 @@ def _read_note(original, relative, subject, wanted_id=None, *, strict=False):
                 raise _InvalidManagedLecture(f"{relative}: multiple managed marker pairs")
             block = body[opening:marker.start()]
             opening = None
-            user_notes_present = bool(body[:opening_start].strip() or body[marker.end():].strip())
+            before = body[:opening_start].strip()
+            after = body[marker.end():].strip()
+            user_notes = "\n\n".join(part for part in (before, after) if part)
+            user_notes_present = bool(user_notes)
         elif strict:
             raise _InvalidManagedLecture("Unpaired lecture marker")
     if strict and opening is not None:
         raise _InvalidManagedLecture("Unpaired lecture marker")
     sections, qa_entries, attachments = _managed_parts(_text(block)) if block is not None else ([], [], {})
+    confusion_markers = _extract_confusion_markers(user_notes, sections)
     concept_ids = meta.get("concept_ids")
     concept_ids = list(dict.fromkeys(key for key in concept_ids if isinstance(key, str))) if isinstance(concept_ids, list) else []
     demos = _attachments(meta.get("demos"), "demos", metadata=attachments)
@@ -403,7 +430,10 @@ def _read_note(original, relative, subject, wanted_id=None, *, strict=False):
         "updated_at": str(meta.get("updated_at") or ""), "vault_relative_path": relative.as_posix(),
     }
     declared_related_ids = _related_ids(meta.get("related_lecture_ids"), lecture_id)
-    return _Lecture(summary, sections, qa_entries, demos, images, original, user_notes_present, declared_related_ids)
+    return _Lecture(
+        summary, sections, qa_entries, demos, images, original,
+        user_notes_present, declared_related_ids, user_notes, confusion_markers,
+    )
 
 
 def _lecture_sort_key(note):
@@ -1454,4 +1484,6 @@ def get_lecture_note(conn, subject_id, lecture_id=None) -> dict:
         "demos": lecture.demos,
         "images": lecture.images,
         "user_notes_present": lecture.user_notes_present,
+        "user_notes": lecture.user_notes,
+        "confusion_markers": lecture.confusion_markers,
     }

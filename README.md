@@ -86,7 +86,7 @@ Learning Studio runs completely offline inside MCP-App-capable hosts (precompile
 - Python **3.12** or **3.13** and [`uv`](https://docs.astral.sh/uv/)
 - [Obsidian](https://obsidian.md/) (recommended for reading/editing your local vault)
 - An MCP-compatible AI host (Antigravity, DeepSeek Harness, Claude Code, Codex, Claude Desktop, Cherry Studio, etc.)
-- *Optional*: Node.js 20+ (only if modifying `studio_ui/`), `FFmpeg` + `yt-dlp` (only for `scripts/bili_media.py frames` / `asr`)
+- *Optional*: Node.js 20+ (only if modifying `studio_ui/`), `defuddle` CLI (`npm install -g defuddle`, for clean web-article Markdown extraction), `FFmpeg` + `yt-dlp` (only for `scripts/bili_media.py frames` / `asr`)
 
 ### 2. Install the MCP Server
 

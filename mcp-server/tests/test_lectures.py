@@ -617,3 +617,42 @@ def test_related_lecture_ids_declared_field_and_obsidian_single_string_tolerance
     assert reloaded["declared_related_lecture_ids"] == ["01"]
     assert reloaded["related_lecture_ids"] == ["01"]
     assert parent["vault_relative_path"]
+
+
+def test_get_lecture_note_exposes_user_notes_and_confusion_markers(vault):
+    conn, root = vault
+    saved = lectures.save_lecture_note(
+        conn,
+        "ds",
+        "02",
+        "02 拥塞控制",
+        ["a"],
+        sections=[
+            {
+                "heading": "快恢复",
+                "body": "核心规则。\n?? 为什么快恢复不把 cwnd 降到 1？\n```js\n?? not a marker\nconst x = a ?? b;\n```",
+            }
+        ],
+        now=NOW,
+    )
+    empty_notes = lectures.get_lecture_note(conn, "ds", "02")
+    assert empty_notes["user_notes_present"] is False
+    assert empty_notes["user_notes"] == ""
+    assert empty_notes["confusion_markers"] == [
+        {"location": "快恢复", "question": "为什么快恢复不把 cwnd 降到 1？"}
+    ]
+
+    note_path = root / saved["vault_relative_path"]
+    note_path.write_text(
+        note_path.read_text(encoding="utf-8")
+        + "\n## 我的笔记\n- ?? 超时和冗余 ACK 的本质区别是什么\n？？ 中文问号也能识别\n??   \n```python\n?? ignored inside fence\n```\n",
+        encoding="utf-8",
+    )
+    loaded = lectures.get_lecture_note(conn, "ds", "02")
+    assert loaded["user_notes_present"] is True
+    assert "## 我的笔记" in loaded["user_notes"]
+    assert loaded["confusion_markers"] == [
+        {"location": "user_notes", "question": "超时和冗余 ACK 的本质区别是什么"},
+        {"location": "user_notes", "question": "中文问号也能识别"},
+        {"location": "快恢复", "question": "为什么快恢复不把 cwnd 降到 1？"},
+    ]
