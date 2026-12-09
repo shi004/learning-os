@@ -53,19 +53,19 @@ flowchart LR
 
 ## Learning Studio Preview
 
-Learning Studio runs completely offline inside MCP-App-capable hosts (precompiled `studio.html` is included—**no Node.js required** for regular users). All screenshots below use synthetic demo data:
+Learning Studio runs completely offline inside MCP-App-capable hosts (precompiled `studio.html` is included—**no Node.js required** for regular users). All screenshots below use synthetic English demo data (*note: the Learning Studio interface labels are currently in Chinese*):
 
 | Today's Interleaved Queue & JOL | Knowledge Graph (Subjects & Prerequisite DAG) |
 | :---: | :---: |
-| ![Learning Studio Today View](docs/images/studio-today.png) | ![Learning Studio Knowledge Graph](docs/images/studio-graph.png) |
+| ![Learning Studio Today View](docs/images/en/studio-today.png) | ![Learning Studio Knowledge Graph](docs/images/en/studio-graph.png) |
 | **FSRS-6 Insights & 12h Retest Gate** | **Two-Column Mistake & Misconception Ledger** |
-| ![Learning Studio FSRS Analytics](docs/images/studio-analytics.png) | ![Learning Studio Mistake Ledger](docs/images/studio-mistakes.png) |
+| ![Learning Studio FSRS Analytics](docs/images/en/studio-analytics.png) | ![Learning Studio Mistake Ledger](docs/images/en/studio-mistakes.png) |
 
 <details>
 <summary><strong>Course Lectures View (Step Mode, Cloze Masking, KaTeX/Mermaid, Quote-to-Tutor Dock)</strong></summary>
 <br />
 
-![Learning Studio Course Lectures](docs/images/studio-lectures.png)
+![Learning Studio Course Lectures](docs/images/en/studio-lectures.png)
 
 </details>
 
