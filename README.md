@@ -4,6 +4,8 @@
 
 **Local-first AI learning operating system combining a deterministic FSRS-6 & DAG MCP core, Obsidian Markdown/Canvas knowledge vault, offline interactive Learning Studio, and modular pedagogical Skills.**
 
+*本地优先的 AI 辅助学习操作系统：FSRS-6 间隔重复与先修知识图谱 MCP 内核 + Obsidian 讲义/双栏错题本同步 + 离线 Learning Studio + 苏格拉底与 B 站网课伴学 Skill。*
+
 **English** | [简体中文](README.zh-CN.md)
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
