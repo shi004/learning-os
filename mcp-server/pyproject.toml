@@ -12,7 +12,7 @@ requires-python = ">=3.12,<3.14"
 keywords = ["mcp", "fsrs", "spaced-repetition", "obsidian", "learning", "education", "ai-tutor"]
 dependencies = [
     "fsrs>=6.0.0",
-    "mcp>=1.30.0,<2.0.0",
+    "mcp>=1.30.0,<3.0.0",
     "pypdf>=5.0.0",
     "pyyaml>=6.0.2",
 ]
