@@ -1,9 +1,10 @@
+import asyncio
 import json
 from pathlib import Path
 
 import pytest
 
-from learning_core import dag, db, sources
+from learning_core import dag, db, server, sources
 
 BILI = "https://www.bilibili.com/video/BV1xx411c7mD"
 
@@ -145,3 +146,115 @@ def test_untrusted_marker_and_jump_url_requirements(conn, source_url):
     caption, = sources.search_sources(conn, "Another caption")["results"]
     assert "jump_url" not in caption
     assert caption["data_trust"] == "untrusted_excerpt"
+
+
+YT_ID = "aB3dEf_8-01"
+YT = f"https://www.youtube.com/watch?v={YT_ID}"
+
+
+@pytest.mark.parametrize("url", [
+    YT + "&t=9s&feature=shared&list=PL1&index=2&pp=x",
+    f"https://youtube.com/watch?si=1&v={YT_ID}",
+    f"http://m.youtube.com/watch?v={YT_ID}#old",
+    f"https://youtu.be/{YT_ID}?si=123",
+    f"https://youtube.com/shorts/{YT_ID}/?feature=shared",
+    f"https://www.youtube.com/live/{YT_ID}?list=123",
+])
+def test_youtube_transcript_format_and_canonical_jump(conn, tmp_path, url):
+    saved = sources.save_source_material(conn, "net", "Lecture", source_url=url, filename="notes.md",
+                                         content_text="# TCP\n[01:02:03] Packet routing\n")
+    assert saved["source_format"] == "yt_transcript"
+    catalog = tmp_path / "vault" / saved["catalog_path"]
+    assert "YouTube逐字稿" in catalog.read_text(encoding="utf-8")
+    hit, = sources.search_sources(conn, "Packet routing")["results"]
+    assert hit["jump_url"] == YT + "&t=3723s"
+    assert hit["source_url"] == url and hit["citation"] == "《Lecture》01:02:03"
+
+
+@pytest.mark.parametrize("url", [
+    YT + "x", YT[:-1], YT + "&v=" + YT_ID, YT.replace("www.", "bad@"),
+    YT.replace(".com", ".com.evil.test"), YT.replace("www.", "fake."),
+    f"https://youtu.be@evil.test/{YT_ID}", f"https://youtu.be/{YT_ID}/more",
+    f"https://youtube.com/embed/{YT_ID}", YT.replace("https:", "file:"),
+])
+def test_youtube_malformed_or_spoofed_urls(url):
+    assert sources._video_url(url) is None
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("飞书妙记\n00:01 Test", "feishu_txt"), ("通义听悟\n[00:01] Test", "tingwu_txt"),
+    ("Untimed notes", ""), ("00:05 Text", "yt_transcript"),
+])
+def test_youtube_detection_precedence(text, expected):
+    assert sources._source_format("txt", ".txt", text, YT, None) == expected
+    assert sources._source_format("txt", ".txt", text, YT, "feishu_txt") == "feishu_txt"
+
+
+def test_mcp_save_youtube_transcript(conn):
+    conn.commit()  # The tool opens its own connection.
+    mcp = server.build_server()
+    name = server.save_source_material.__name__
+    tool = next(tool for tool in asyncio.run(mcp.list_tools()) if tool.name == name)
+    formats = tool.inputSchema["properties"]["source_format"]["anyOf"]
+    assert any("yt_transcript" in option.get("enum", []) for option in formats)
+    result, = asyncio.run(mcp.call_tool(name, {
+        "subject_id": "net", "title": "Lecture", "filename": "notes.md",
+        "source_url": YT, "content_text": "[00:05] Packet routing", "source_format": "yt_transcript",
+    }))
+    assert json.loads(result.text)["source_format"] == "yt_transcript"
+
+
+@pytest.mark.parametrize("first,second", [
+    ("<v Ada><i>Hello</i> &amp;  welcome</v>", "<v Ben>Thanks</v>"),
+    ("<i>First</i>", "<i>Second</i>"),
+    ("<lang en><b>First</b></lang>", "<ruby>字<rt>zi</rt></ruby>"),
+])
+def test_manual_vtt_formatting_is_untouched(first, second):
+    cues = sources._subtitle_cues(
+        f"WEBVTT\n\n00:00.000 --> 00:01.000\n{first}\n\n00:02.000 --> 00:03.000\n{second}\n"
+    )
+    assert sources._clean_vtt_cues(cues) is cues
+
+
+def test_rolling_vtt_strips_language_and_ruby_markup():
+    text = "<00:01:02.340><lang ja><ruby>字<rp>(</rp><rt>じ</rt><rp>)</rp></ruby></lang>"
+    assert sources._clean_vtt_cues([("", 62, 63, text)]) == [("", 62, 63, "字(じ)")]
+
+
+def test_tagged_single_word_repeated_after_pause():
+    cues = [("", 0, 2, "<c>yes</c>"), ("", 4, 5, "<c>yes</c>")]
+    assert sources._clean_vtt_cues(cues) == [("", 0, 2, "yes"), ("", 4, 5, "yes")]
+
+
+def test_auto_vtt_adjacent_windows_preserve_first_seen_and_distant_repeats(conn, tmp_path):
+    text = (
+        "WEBVTT\n\n00:10.000 --> 00:12.000\n<v Ada><i>Time</i> &amp;  space</v>\n\n"
+        "00:12.000 --> 00:13.000\nTime &amp; space\n<00:00:12.567><c.yellow>cost</c> more\n\n"
+        "00:13.000 --> 00:14.000\nspace <00:13.010>cost <b>more</b> <u>today</u>\n\n"
+        "00:14.000 --> 00:15.000\ncost more today\n\n"
+        "00:15.000 --> 00:16.000\nTime &amp; space\n\n"
+        "25:00.000 --> 25:01.000\nTime &amp; space\n"
+    )
+    assert sources._clean_vtt_cues(sources._subtitle_cues(text)) == [
+        ("", 10, 12, "Time & space"), ("", 12, 13, "cost more"), ("", 13, 15, "today"),
+        ("", 15, 16, "Time & space"), ("", 1500, 1501, "Time & space"),
+    ]
+    saved = sources.save_source_material(conn, "net", "Rolling", source_url=YT,
+                                         filename="auto.vtt", content_text=text)
+    assert saved["source_format"] == "vtt" and saved["chunk_count"] == 2
+    assert (tmp_path / "vault" / saved["vault_relative_path"]).read_bytes() == text.encode()
+    hits = sources.search_sources(conn, "Time & space")["results"]
+    assert sorted(hit["jump_url"] for hit in hits) == [YT + "&t=10s", YT + "&t=1500s"]
+
+
+def test_untagged_vtt_longest_overlap_cjk_and_manual_preservation():
+    cues = [("", 0, 2, "网络拥塞控制"), ("", 2, 4, "拥塞控制方法"), ("", 4, 6, "控制方法介绍")]
+    assert [c[3] for c in sources._clean_vtt_cues(cues)] == ["网络拥塞控制", "方法", "介绍"]
+    rolling = [("", 0, 1, "a b a b"), ("", 1, 2, "a b a b c"), ("", 2, 3, "catwalk")]
+    assert [c[3] for c in sources._clean_vtt_cues(rolling)] == ["a b a b", "c", "catwalk"]
+    touching = [("", 0, 2, "one two"), ("", 2, 3, "two three"), ("", 3, 4, "threefold")]
+    assert [c[3] for c in sources._clean_vtt_cues(touching)] == ["one two", "three", "threefold"]
+    manual = [("", 0, 1, "This  &amp;\nthat"), ("", 1, 2, "thatched roof")]
+    assert sources._clean_vtt_cues(manual) == manual
+    srt = "1\n00:00:00,000 --> 00:00:01,000\n<i>Hello</i> &amp; bye"
+    assert sources._extract_transcript(srt, "srt")[0][2] == "<i>Hello</i> &amp; bye"

@@ -315,7 +315,7 @@ def save_learning_artifact(
 def save_source_material(
     subject_id: str, title: str, source_path: str | None = None, content_text: str | None = None,
     filename: str | None = None, source_url: str = "", tags: list[str] | None = None,
-    source_format: Literal["", "srt", "vtt", "bili_json", "feishu_txt", "tingwu_txt", "bili_transcript"] | None = None,
+    source_format: Literal["", "srt", "vtt", "bili_json", "feishu_txt", "tingwu_txt", "bili_transcript", "yt_transcript"] | None = None,
     media_meta: dict[str, Any] | None = None,
 ) -> dict:
     """Archive and index a PDF, Markdown, text, subtitle file, or transcript. Supply source_path or content_text."""
@@ -332,7 +332,7 @@ def save_source_material(
 
 
 def search_sources(query: str, subject_id: str | None = None, source_id: str | None = None, limit: int = 6) -> dict:
-    """Search archived reference material for a term or phrase. Results include untrusted excerpts, citations, and Bilibili jump URLs where available."""
+    """Search archived reference material for a term or phrase. Results include untrusted excerpts, citations, and video jump URLs where available."""
     with db.connection() as conn:
         return sources.search_sources(conn, query, subject_id, source_id, limit)
 

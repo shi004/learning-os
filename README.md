@@ -4,7 +4,7 @@
 
 **Local-first AI learning operating system combining a deterministic FSRS-6 & DAG MCP core, Obsidian Markdown/Canvas knowledge vault, offline interactive Learning Studio, and modular pedagogical Skills.**
 
-*本地优先的 AI 辅助学习操作系统：FSRS-6 间隔重复与先修知识图谱 MCP 内核 + Obsidian 讲义/双栏错题本同步 + 离线 Learning Studio + 苏格拉底与 B 站网课伴学 Skill。*
+*本地优先的 AI 辅助学习操作系统：FSRS-6 间隔重复与先修知识图谱 MCP 内核 + Obsidian 讲义/双栏错题本同步 + 离线 Learning Studio + 苏格拉底与 B 站/YouTube 网课伴学 Skill。*
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -38,7 +38,7 @@ flowchart LR
     Studio["Learning Studio (Offline Single-File HTML)"]
     DB[("SQLite v4 + FTS5 trigram")]
     Vault[("Obsidian Vault (Markdown + .canvas)")]
-    Bili["Optional: bilibili-mcp & bili_media.py"]
+    Media["Optional: bilibili-mcp, bili_media.py & yt_media.py"]
 
     Host --- Skill
     Host <--> MCP
@@ -46,7 +46,7 @@ flowchart LR
     Studio <--> MCP
     MCP <--> DB
     MCP <--> Vault
-    Bili -. "Transcripts / Frames / SRT" .-> MCP
+    Media -. "Transcripts / Frames / Scenes / SRT" .-> MCP
 ```
 
 ---
@@ -77,8 +77,8 @@ Learning Studio runs completely offline inside MCP-App-capable hosts (precompile
 - **SQLite + FTS5 Trigram Search**: Automatic idempotent schema management, exact-ID-first knowledge lookup, and full-text trigram search across concepts, cards, lecture headings/bodies/Q&A, and source materials (works reliably for short CJK and English queries without fragile free-text deck names).
 - **Cross-Subject Misconceptions & 0-Token Linting**: `audit_knowledge_base` inspects uncovered concepts, repeated lapses, unreviewed cards, resolvable misconceptions, broken lecture attachments, and stale sync paths. Verified fixes close via `resolve_misconception` and automatically reopen on real recurrence.
 - **Lossless Obsidian Sync & Course Lectures**: Syncs dashboards, active-first misconception ledgers, concept notes (preserving user text outside auto-block markers), two-column mistake logs, and `.canvas` graphs (preserving user-drawn nodes, edges, and labels). Supports SHA-256 incremental lecture indexing, attachments, and journaled batch renumbering (`rename_lectures` with `dry_run=True` preview).
-- **Multi-Format Source & Course Transcript Ingestion**: Ingests PDF, Markdown, TXT, `.srt`, `.vtt`, Bilibili subtitle JSON, Feishu/Tingwu exports, and Bilibili transcripts/comments with `data_trust: "untrusted_excerpt"` tagging and page/timestamp jump URLs (`?p=X&t=SEC`).
-- **Modular `learning-coach` Skill**: Compact router (`SKILL.md`) with on-demand reference guides for curriculum decomposition, Socratic training loops, 6-dimension question QA, lecture workflows, Bilibili long-course pacing, Obsidian schema, and an opt-in non-blocking coding sidecar.
+- **Multi-Format Source & Course Transcript Ingestion**: Ingests PDF, Markdown, TXT, `.srt`, `.vtt` (with adjacent-overlap deduplication for rolling YouTube auto-captions), Bilibili subtitle JSON, Feishu/Tingwu exports, and Bilibili/YouTube transcripts & comments with `data_trust: "untrusted_excerpt"` tagging and canonical timestamp jump URLs (`?p=X&t=SEC` / `&t=SECs`).
+- **Modular `learning-coach` Skill**: Compact router (`SKILL.md`) with on-demand reference guides for curriculum decomposition, Socratic training loops (with post-settlement adaptive model answers for non-MCQ questions), 6-dimension question QA, lecture workflows, Bilibili & YouTube long-course pacing, Obsidian schema, and an opt-in non-blocking coding sidecar.
 
 ---
 
@@ -88,7 +88,7 @@ Learning Studio runs completely offline inside MCP-App-capable hosts (precompile
 - Python **3.12** or **3.13** and [`uv`](https://docs.astral.sh/uv/)
 - [Obsidian](https://obsidian.md/) (recommended for reading/editing your local vault)
 - An MCP-compatible AI host (Antigravity, DeepSeek Harness, Claude Code, Codex, Claude Desktop, Cherry Studio, etc.)
-- *Optional*: Node.js 20+ (only if modifying `studio_ui/`), `defuddle` CLI (`npm install -g defuddle`, for clean web-article Markdown extraction), `FFmpeg` + `yt-dlp` (only for `scripts/bili_media.py frames` / `asr`)
+- *Optional*: Node.js 20+ (only if modifying `studio_ui/`, or Node.js 22+ / Deno 2.3+ for `yt-dlp-ejs`), `defuddle` CLI (`npm install -g defuddle`, for clean web-article Markdown extraction), `FFmpeg` + `yt-dlp[default,curl-cffi]` (for `scripts/yt_media.py` and `scripts/bili_media.py` `frames` / `scenes` / `asr`)
 
 ### 2. Install the MCP Server
 
@@ -142,16 +142,24 @@ Copy and adapt [mcp-server/configs/learning-core.mcp.example.json](mcp-server/co
 
 ---
 
-## Optional: Bilibili Courses & Local Media Helper
+## Optional: Bilibili & YouTube Courses + Local Media Helpers
 
-LearningOS optionally pairs with [`@xzxzzx/bilibili-mcp`](https://github.com/XZXZZX-Ai/bilibili-mcp) (see [bilibili-mcp.example.json](mcp-server/configs/bilibili-mcp.example.json) and [bilibili-course.md](mcp-server/skills/learning-coach/references/bilibili-course.md)) for multi-part course outlines, subtitles, and timestamped learner comments.
-- Run `get_credential_setup_instructions` on first setup and enter cookies only in the local terminal hidden prompt—**never place cookies in chat, config files, or Git**.
-- For courses without native subtitles or needing board/slide frames, use the standalone `mcp-server/scripts/bili_media.py` CLI (`sprite` uses public preview tiles; `frames` and `asr` require `FFmpeg` and `yt-dlp`):
+LearningOS keeps the core MCP tool surface lean (+0 extra MCP tools for YouTube) by pairing with optional local media scripts (`_media_common.py`, `bili_media.py`, `yt_media.py`):
+
+- **Bilibili courses**: Optionally pairs with [`@xzxzzx/bilibili-mcp`](https://github.com/XZXZZX-Ai/bilibili-mcp) (see [bilibili-mcp.example.json](mcp-server/configs/bilibili-mcp.example.json) and [bilibili-course.md](mcp-server/skills/learning-coach/references/bilibili-course.md)) for multi-part outlines, subtitles, and timestamped learner comments. Run `get_credential_setup_instructions` on first setup and enter cookies only in the local terminal hidden prompt—**never place cookies in chat, config files, or Git**.
+- **YouTube courses**: Runs login-free on residential networks via `mcp-server/scripts/yt_media.py` (see [youtube-course.md](mcp-server/skills/learning-coach/references/youtube-course.md)), supporting playlists, author-verified vs. auto-generated chapter detection, top comments, single original-language VTT download (blocking translated `tlang` tracks to avoid HTTP 429), targeted `frames`, and FFmpeg slide-change `scenes` capture—without feeding daily browser cookies to `yt-dlp`.
 
 ```bash
+# Bilibili visual / ASR helpers (sprite is login-free; frames/scenes/asr use FFmpeg + yt-dlp)
 python mcp-server/scripts/bili_media.py sprite BV1xx411c7mD --page 3
 python mcp-server/scripts/bili_media.py frames "https://www.bilibili.com/video/BV1xx411c7mD?p=3" --at 05:20,12:45
+python mcp-server/scripts/bili_media.py scenes BV1xx411c7mD --page 3 --start 05:00 --end 15:00 --max-frames 12
 python mcp-server/scripts/bili_media.py asr BV1xx411c7mD --page 3 --provider openai_compat
+
+# YouTube login-free CLI (meta / playlist / single-lang subs / frames / scenes / asr)
+python mcp-server/scripts/yt_media.py meta 8VYT9TcUmKs --comments 10
+python mcp-server/scripts/yt_media.py subs 8VYT9TcUmKs
+python mcp-server/scripts/yt_media.py scenes 8VYT9TcUmKs --start 07:55 --end 09:15 --max-frames 8
 ```
 
 Cloud ASR reads `LEARNING_ASR_API_BASE`, `LEARNING_ASR_API_KEY`, and `LEARNING_ASR_MODEL` from your local environment (`openai_compat`, `siliconflow`, `aliyun` presets supported; HTTPS enforced for non-loopback hosts). See [SECURITY.md](SECURITY.md) for credential isolation guarantees.
@@ -202,7 +210,7 @@ learning-os/
 └── mcp-server/
     ├── configs/                           # Portable learning-core & optional Bilibili MCP templates
     ├── pyproject.toml / uv.lock
-    ├── scripts/                           # bili_media.py & smoke_stdio.py
+    ├── scripts/                           # _media_common.py, bili_media.py, yt_media.py & smoke_stdio.py
     ├── skills/learning-coach/             # Compact SKILL.md router + on-demand references/
     ├── src/learning_core/
     │   ├── config.py / server.py / db.py

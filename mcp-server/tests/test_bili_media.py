@@ -295,3 +295,67 @@ def test_cloud_provider_contracts_and_unconfigured_guidance(tmp_path, monkeypatc
     }
     for name, cue in expected.items():
         assert media.configured_provider(name).transcribe(wav) == [cue]
+
+
+def test_scene_filter_seeking_referer_and_extra_frame(tmp_path, monkeypatch, capsys):
+    def run(command, name, **kwargs):
+        if name == "yt-dlp":
+            assert command[-1] == URL + "?p=3" and "--ignore-config" in command
+            assert "--cookies" not in command and "height<=480" in command[command.index("-f") + 1]
+            return "https://video.example.test/dash"
+        assert kwargs["return_stderr"]
+        assert command[command.index("-ss"):command.index("-i")] == [
+            "-ss", "60.0", "-t", "30.0", "-headers", media.REFERER_HEADER,
+        ]
+        filters = command[command.index("-vf") + 1]
+        assert "gt(scene,0.3)" in filters and "showinfo" in filters and "gte(t-prev_selected_t,4.0)" in filters
+        assert command[command.index("-frames:v") + 1] == "3"
+        for i in range(1, 4):
+            Path(command[-1] % i).write_bytes(b"frame")
+        return "\n".join(f"[Parsed_showinfo] pts_time:{n} duration:0.1" for n in (0, 4.25, 10))
+
+    monkeypatch.setattr(media.shutil, "which", lambda name: name)
+    monkeypatch.setattr(media, "_run", run)
+    assert media.main(["scenes", BV, "--page", "3", "--start", "01:00", "--end", "90", "--quality", "480",
+                       "--max-frames", "2", "--min-gap", "4", "--threshold", "0.3", "--out-dir", str(tmp_path)]) == 0
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert not captured.err and result["ok"] and result["truncated"] and result["threshold"] == 0.3
+    assert result["seconds"] == [60, 64.25] and result["page"] == 3
+    assert sorted(tmp_path.iterdir()) == list(map(Path, result["image_paths"]))
+
+
+@pytest.mark.parametrize("args", [
+    ["--threshold", "0"], ["--threshold", "1"], ["--threshold", "nan"], ["--max-frames", "0"],
+    ["--max-frames", "31"], ["--min-gap", "-1"], ["--min-gap", "inf"], ["--start", "5", "--end", "5"],
+    ["--start", "1:61"], ["--quality", "0"],
+])
+def test_scene_validation_before_stream_resolution(monkeypatch, capsys, args):
+    monkeypatch.setattr(media, "_stream_url", lambda *a: pytest.fail("unexpected network"))
+    assert media.main(["scenes", BV, *args]) == 2
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["ok"] is False and not captured.err
+
+
+@pytest.mark.parametrize("failure", ["exception", "missing", "no_log"])
+def test_scene_failures_are_atomic(tmp_path, monkeypatch, failure):
+    def ffmpeg(args, **kwargs):
+        Path(args[-1] % 1).write_bytes(b"new frame")
+        if failure == "exception":
+            raise media.MediaError("interrupted")
+        return "" if failure == "no_log" else "pts_time:0\npts_time:5"
+
+    original = tmp_path / f"{BV}-p1-scene-001.jpg"
+    original.write_bytes(b"old frame")
+    monkeypatch.setattr(media, "_stream_url", lambda *a: "https://video.example.test")
+    monkeypatch.setattr(media, "_ffmpeg", ffmpeg)
+    with pytest.raises(media.MediaError):
+        media.scenes(media.parse_video_ref(BV), out_dir=tmp_path)
+    assert list(tmp_path.iterdir()) == [original] and original.read_bytes() == b"old frame"
+
+
+@pytest.mark.parametrize("base", ["https://@host", "https://:secret@host"])
+def test_asr_rejects_empty_username(base):
+    with pytest.raises(media.MediaError) as error:
+        media.OpenAICompatibleASRProvider(base, "key", "model")
+    assert error.value.code == "invalid_asr_configuration"

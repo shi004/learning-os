@@ -26,7 +26,7 @@
 
 处理多 P 视频时，每次运行 `bili_media.py` 都要显式传入 `--page P`，以选中目标分 P。
 
-- 只有逐字稿无法说明图示、操作步骤或用户点名时间戳时才运行仓库中的 `mcp-server/scripts/bili_media.py sprite` 或 `frames`。先用 sprite 定位大致区间，需精确画面时传 `--at 05:20,12:45`。挑 1–3 张高价值图片，用 `save_learning_artifact(artifact_type="image_copy", lecture_id=...)` 归档到讲义。
+- 只有逐字稿无法说明图示、操作步骤或用户点名时间戳时才运行仓库中的 `mcp-server/scripts/bili_media.py sprite`、`frames` 或 `scenes`。先用 `sprite` 定位大致区间，需精确画面时传 `frames --at 05:20,12:45`，PPT 切换密集区间可用 `scenes --page P --start 05:00 --end 15:00 --max-frames 12` 自动抓换页帧。挑 1–3 张高价值图片，用 `save_learning_artifact(artifact_type="image_copy", lecture_id=...)` 归档到讲义。
 - **确认无字幕后**优先请用户提供飞书妙记或通义听悟的带时间戳导出。两种导出外观相近时显式指定 `feishu_txt` 或 `tingwu_txt`。
 - 无导出时，经用户同意才启用本地 `faster-whisper`。确认已安装所选模型，再给 `get_video_transcript` 传 `fallback_to_asr=true`。
 - 本地模型不可用时，经用户同意可运行 `bili_media.py asr` 将单 P 音频交给配置的云端服务，保存并归档输出 SRT。提示用户所选提供商以及音频会上传这一事实。

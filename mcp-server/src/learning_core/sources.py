@@ -1,6 +1,7 @@
 """Archive local reference materials and search their page and section text."""
 
 import hashlib
+import html
 import json
 import math
 import os
@@ -30,7 +31,7 @@ SUFFIXES = {".pdf": "pdf", ".md": "md", ".markdown": "md", ".txt": "txt", ".text
             **dict.fromkeys(TRANSCRIPT_SUFFIXES, "txt")}
 FORMAT_LABELS = {
     "srt": "SRT", "vtt": "VTT", "bili_json": "B站字幕", "feishu_txt": "飞书妙记",
-    "tingwu_txt": "通义听悟", "bili_transcript": "B站逐字稿",
+    "tingwu_txt": "通义听悟", "bili_transcript": "B站逐字稿", "yt_transcript": "YouTube逐字稿",
 }
 CHUNK_SIZE = 1800
 HEADING = re.compile(r"^ {0,3}#{1,3}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
@@ -149,6 +150,8 @@ def _decode_text(data):
 
 def _video_url(url):
     try:
+        if url and re.match(r"(?:(?:www\.|m\.)?youtube\.com|youtu\.be)/", url, re.I):
+            url = "https://" + url
         parts = urlsplit(url)
         host = parts.hostname or ""
     except ValueError:
@@ -156,6 +159,22 @@ def _video_url(url):
     if (parts.scheme in ("http", "https") and (host == "bilibili.com" or host.endswith(".bilibili.com"))
             and re.fullmatch(r"/video/BV[0-9A-Za-z]+/?", parts.path) and parts.username is None):
         return parts
+    if parts.scheme not in ("http", "https") or parts.netloc.lower() != host:
+        return None
+    if host == "youtu.be":
+        video_id = parts.path.removeprefix("/").removesuffix("/")
+    elif host in ("youtube.com", "www.youtube.com", "m.youtube.com"):
+        if parts.path in ("/watch", "/watch/"):
+            ids = [v for k, v in parse_qsl(parts.query, keep_blank_values=True) if k == "v"]
+            video_id = ids[0] if len(ids) == 1 else ""
+        elif match := re.fullmatch(r"/(?:live|shorts)/([^/]+)/?", parts.path):
+            video_id = match[1]
+        else:
+            return None
+    else:
+        return None
+    if re.fullmatch(r"[0-9A-Za-z_-]{11}", video_id):
+        return urlsplit(f"https://www.youtube.com/watch?v={video_id}")
     return None
 
 
@@ -176,7 +195,10 @@ def _source_format(kind, suffix, text, source_url, requested):
         return "feishu_txt"
     if re.search(r"通义听悟|Tongyi Tingwu", text, re.IGNORECASE):
         return "tingwu_txt"
-    if (_video_url(source_url) or re.search(r"课代表热评|bilibili-mcp", text, re.IGNORECASE)
+    video = _video_url(source_url)
+    if video and video.hostname == "www.youtube.com":
+        return "yt_transcript"
+    if (video or re.search(r"课代表热评|bilibili-mcp", text, re.IGNORECASE)
             or (kind == "md" and any(line["bracket"] for line in lines))):
         return "bili_transcript"
     return "feishu_txt" if any(line["speaker"] for line in lines) else "tingwu_txt"
@@ -227,6 +249,59 @@ def _subtitle_cues(text, warnings=None):
         listed = ", ".join(map(str, skipped_blocks[:10])) + ("…" if len(skipped_blocks) > 10 else "")
         warnings.append(f"Skipped {len(skipped_blocks)} malformed subtitle block(s) without valid timing: #{listed}.")
     return cues
+
+
+VTT_TIMESTAMP = r"\d+:(?:\d{2}:)?\d{2}\.\d{3}"
+VTT_ATTRIBUTES = r"(?:\.[^.\s<>]+)*(?:\s+[^<>]*)?"
+VTT_ROLLING_TAG = re.compile(rf"<(?:{VTT_TIMESTAMP}|/?c{VTT_ATTRIBUTES})>", re.I)
+VTT_TAG = re.compile(rf"<(?:{VTT_TIMESTAMP}|/?(?:c|i|b|u|v|lang|ruby|rt|rp){VTT_ATTRIBUTES})>", re.I)
+# Keep Latin words intact while allowing rolling windows to split CJK phrases.
+CJK = r"\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\U00020000-\U0003134f"
+VTT_TOKEN = re.compile(rf"[{CJK}]|[^\s{CJK}]+")
+
+
+def _overlap(previous, current):
+    """Length of the longest suffix of previous matching a prefix of current."""
+    # The prefix function keeps even long repetitive captions linear.
+    size = min(len(current), len(previous))
+    tokens = current[:size] + [None] + previous[-size:]
+    lengths = [0] * len(tokens)
+    for i in range(1, len(tokens)):
+        n = lengths[i - 1]
+        while n and tokens[i] != tokens[n]:
+            n = lengths[n - 1]
+        lengths[i] = n + (tokens[i] == tokens[n])
+    return lengths[-1]
+
+
+def _clean_vtt_cues(cues):
+    rolling = any(VTT_ROLLING_TAG.search(text) for _, _, _, text in cues)
+    cleaned = []
+    previous = []
+    previous_start = previous_end = None
+    for heading, start, end, text in cues:
+        plain = html.unescape(VTT_TAG.sub("", text))
+        content = " ".join(plain.split())
+        tokens = VTT_TOKEN.findall(content)
+        n = 0
+        if tokens and previous and previous_start <= start <= min(previous_end + 2, previous_start + 30):
+            n = _overlap(previous, tokens)
+            # A single word can be spoken again after a pause, even in auto-captions.
+            if n == 1 and start > previous_end + 0.1:
+                n = 0
+        if n:
+            rolling = True
+        if n and n == len(tokens):
+            h, first, last, body = cleaned[-1]
+            cleaned[-1] = (h, first, max(last, end), body)
+        elif tokens:
+            if n:
+                boundary = next(m.start() for i, m in enumerate(VTT_TOKEN.finditer(content)) if i == n)
+                content = content[boundary:]
+            cleaned.append((heading, start, end, content))
+        # Compare to the full displayed window, never to the emitted delta.
+        previous, previous_start, previous_end = tokens, start, end
+    return cleaned if rolling else cues
 
 
 def _json_cues(text):
@@ -300,6 +375,8 @@ def _extract_transcript(raw_text, detected_format, warnings=None):
         cues = _json_cues(raw_text)
     elif detected_format in ("srt", "vtt"):
         cues = _subtitle_cues(raw_text, warnings=warnings)
+        if detected_format == "vtt":
+            cues = _clean_vtt_cues(cues)
     else:
         cues = list(_timestamped_cues(raw_text))
     if not any(start is not None for _, start, _, _ in cues):
@@ -651,7 +728,7 @@ def search_sources(conn, query, subject_id=None, source_id=None, limit=6):
         if hit["source_format"] and video and span:
             seconds = int(_clock_seconds(span["start"]))
             params = [(key, value) for key, value in parse_qsl(video.query, keep_blank_values=True) if key != "t"]
-            params.append(("t", str(seconds)))
+            params.append(("t", f"{seconds}s" if video.hostname == "www.youtube.com" else str(seconds)))
             hit["jump_url"] = urlunsplit(video._replace(query=urlencode(params)))
             citation += span["start"]
         elif hit["page_num"] is not None:

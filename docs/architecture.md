@@ -18,7 +18,7 @@ flowchart TD
     Studio["Learning Studio (Offline single-file MCP App HTML)"]
     DB[("SQLite v4 + FTS5 trigram (data/state.db)")]
     Vault[("Obsidian Vault (Markdown + YAML + .canvas)")]
-    Bili["Optional: @xzxzzx/bilibili-mcp & scripts/bili_media.py"]
+    Media["Optional: @xzxzzx/bilibili-mcp, bili_media.py & yt_media.py"]
 
     Host --> Skill
     Host <--> MCP
@@ -26,7 +26,7 @@ flowchart TD
     Studio <-->|"panel-only tools"| MCP
     MCP <--> DB
     MCP <-->|"atomic sync + auto-block markers"| Vault
-    Bili -. "SRT / transcript / frames" .-> MCP
+    Media -. "SRT / VTT / transcripts / frames / scenes" .-> MCP
 ```
 
 ### Core Boundaries
@@ -48,7 +48,7 @@ flowchart TD
 | `triage.py` | 0-token deterministic attempt grading/triage (`record_attempt`), `hint_tier_used >= 2` FSRS lapse handling, 3-round stuck fuse, JOL (Judgment of Learning) calibration, 12-hour overnight retest tracking, and cross-subject misconception lifecycle (`resolve_misconception` + automatic reactivation on real recurrence). |
 | `lint.py` | 0-token knowledge-base auditor (`audit_knowledge_base`) checking uncovered concepts, repeated lapses, unreviewed cards, resolvable misconceptions, broken lecture attachments, and stale sync paths (fence-aware Markdown scanning). |
 | `lectures.py` & `lecture_rename_journal.py` | Course lecture CRUD (`get_lecture_note`, `save_lecture_note`, `save_learning_artifact`), SHA-256 incremental FTS5 lecture indexing, lossless batch renumbering with dry-run preview and crash-recovery journal (`rename_lectures`), and attachment management. |
-| `sources.py` | Source library ingestion & search (`save_source_material`, `search_sources`) supporting PDF, Markdown, TXT, `.srt`, `.vtt`, Bilibili subtitle JSON, Feishu/Tingwu exports, and Bilibili transcripts/comments. Tags retrieved excerpts with `data_trust: "untrusted_excerpt"` and builds page/timestamp jump URLs (`?p=X&t=SEC`). |
+| `sources.py` | Source library ingestion & search (`save_source_material`, `search_sources`) supporting PDF, Markdown, TXT, `.srt`, `.vtt` (with adjacent-overlap deduplication for rolling auto-captions), Bilibili subtitle JSON, Feishu/Tingwu exports, and Bilibili/YouTube transcripts & comments. Tags retrieved excerpts with `data_trust: "untrusted_excerpt"` and builds canonical timestamp jump URLs (`?p=X&t=SEC` / `&t=SECs`). |
 | `obsidian_sync.py` & `graph_layout.py` | Atomic Obsidian synchronization (`sync_obsidian_vault`): numbered `00`–`06` directory structure, auto-block marker preservation (fence-safe), active-first misconception ledger, layered DAG layout, and non-destructive JSON Canvas merging preserving user nodes/edges/labels. |
 | `studio.py` | State serialization and panel actions backing the 5-view offline Learning Studio MCP App. |
 
@@ -107,7 +107,8 @@ To minimize idle prompt token overhead, `SKILL.md` acts as a compact router (~6 
 - `references/train-loop.md` — Socratic tutoring, binary-search probing, 4-step fading examples, 3-round fuse
 - `references/quiz-rules.md` — 6-dimension self-contained question QA and misconception-derived distractors
 - `references/lecture-workflow.md` — Lecture note creation, Q&A consolidation, and dual-cadence triage
-- `references/bilibili-course.md` — Multi-part Bilibili course workflow, pacing confirmation, and ASR fallback ladder
+- `references/bilibili-course.md` — Multi-part Bilibili course workflow, pacing confirmation, `scenes`/`frames`, and ASR fallback ladder
+- `references/youtube-course.md` — Login-free YouTube workflow (`yt_media.py`), author vs. auto chapter verification, anti-429 original-language VTT ingest, `frames`/`scenes`, and zero-main-cookie guardrails
 - `references/coding-sidecar.md` — Opt-in non-blocking coding companion sub-mode
 - `references/obsidian-schema.md` — Vault layout and frontmatter contract
 
@@ -117,4 +118,4 @@ To minimize idle prompt token overhead, `SKILL.md` acts as a compact router (~6 
 
 - **Path containment**: `_vault_root()` and `health_check()` resolve canonical paths and reject ancestor symlinks or traversal outside the configured vault.
 - **Read-only guard**: `LEARNING_READ_ONLY=1` blocks write tools while keeping read, search, audit, and `rename_lectures(dry_run=True)` functional.
-- **Media & credential isolation**: `scripts/bili_media.py` enforces that optional `--cookies-file` paths reside outside any Git repository, requires HTTPS for non-loopback cloud ASR endpoints, blocks `Authorization` headers across redirects, and restricts sprite downloads to trusted CDN hosts.
+- **Media & credential isolation**: `scripts/_media_common.py`, `scripts/bili_media.py`, and `scripts/yt_media.py` enforce that optional `--cookies-file` paths reside outside any Git repository, pass `--ignore-config` to `yt-dlp`, strip CRLF when forwarding stream headers, require HTTPS for non-loopback cloud ASR endpoints (rejecting URL userinfo/passwords and `Authorization` redirects), and restrict Bilibili sprite downloads to trusted CDN hosts.

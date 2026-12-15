@@ -36,7 +36,7 @@ flowchart LR
     Studio["Learning Studio (离线单文件 HTML 面板)"]
     DB[("SQLite v4 + FTS5 trigram")]
     Vault[("Obsidian Vault (Markdown + .canvas)")]
-    Bili["可选：bilibili-mcp 与 bili_media.py"]
+    Media["可选：bilibili-mcp、bili_media.py 与 yt_media.py"]
 
     Host --- Skill
     Host <--> MCP
@@ -44,7 +44,7 @@ flowchart LR
     Studio <--> MCP
     MCP <--> DB
     MCP <--> Vault
-    Bili -. "逐字稿 / 抽帧 / SRT" .-> MCP
+    Media -. "逐字稿 / 抽帧 / 换页截屏 / SRT" .-> MCP
 ```
 
 ---
@@ -75,8 +75,8 @@ Learning Studio 在支持 MCP App 的宿主中完全离线运行（仓库已内�
 - **SQLite 与 FTS5 trigram 全文检索**：内置幂等自动建表与结构演进，知识检索优先精确概念/卡片 ID，FTS5 trigram 覆盖概念、题卡、讲义标题/正文/问答与资料库，短中文关键词同样稳定召回，摆脱自由文本卡组名碎片化。
 - **跨科目误解账本与 0-Token 知识库体检**：`audit_knowledge_base` 自动检查无合格卡概念、反复遗忘项、待质检卡、可结案误解、缺失讲义附件与失效同步路径；复核后通过 `resolve_misconception` 结案，真实再犯自动重开。
 - **Obsidian 无损同步与课程讲义工作流**：同步知识地图、活跃项置顶的误解账本、概念卡片（自动块标记外手写区完整保留）、双栏错题本与 `.canvas` 知识白板（保留用户手绘节点、连线与标签）。讲义支持 SHA-256 增量索引、离线附件与带崩溃恢复日志的批量重编号预览（`rename_lectures(dry_run=True)`）。
-- **多格式资料与网课逐字稿入库**：支持 PDF、Markdown、TXT、`.srt`、`.vtt`、B 站字幕 JSON、飞书妙记、通义听悟与 B 站逐字稿/时间戳热评；检索统一标注 `data_trust: "untrusted_excerpt"`，并生成带分 P 与秒数的跳转链接（如 `?p=3&t=312`）。
-- **模块化 `learning-coach` Skill**：精简主路由 `SKILL.md` 按场景按需加载课程拆解、苏格拉底训练环、六维出题质检、讲义归档、B 站长课节奏控制、Obsidian 结构规范与可选无阻塞编程伴学子模式。
+- **多格式资料与网课逐字稿入库**：支持 PDF、Markdown、TXT、`.srt`、`.vtt`（自动剥离 YouTube 滚动自动字幕标签并做相邻重叠去重）、B 站字幕 JSON、飞书妙记、通义听悟与 B 站/YouTube 逐字稿与热评；检索统一标注 `data_trust: "untrusted_excerpt"`，并生成规范秒级跳转链接（B 站 `?p=3&t=312`、YouTube `&t=312s`）。
+- **模块化 `learning-coach` Skill**：精简主路由 `SKILL.md` 按场景按需加载课程拆解、苏格拉底训练环（含非选择题结算自适应示范完整作答）、六维出题质检、讲义归档、B 站与 YouTube 长课流程、Obsidian 结构规范与可选无阻塞编程伴学子模式。
 
 ---
 
@@ -86,7 +86,7 @@ Learning Studio 在支持 MCP App 的宿主中完全离线运行（仓库已内�
 - Python **3.12** 或 **3.13** 以及 [`uv`](https://docs.astral.sh/uv/)
 - [Obsidian](https://obsidian.md/)（推荐用于日常浏览与手写批注本地 Vault）
 - 任意支持 MCP 的 AI 客户端（Antigravity、DeepSeek Harness、Claude Code、Codex、Claude Desktop、Cherry Studio 等）
-- *可选*：Node.js 20+（仅修改 Studio 前端时需要）、`defuddle` CLI（`npm install -g defuddle`，用于公开网页文章去噪转 Markdown 入库）、`FFmpeg` + `yt-dlp`（仅运行 `scripts/bili_media.py frames` 或 `asr` 时需要）
+- *可选*：Node.js 20+（仅修改 Studio 前端时需要，或 Node.js 22+ / Deno 2.3+ 供 `yt-dlp-ejs` 使用）、`defuddle` CLI（`npm install -g defuddle`，用于公开网页文章去噪转 Markdown 入库）、`FFmpeg` + `yt-dlp[default,curl-cffi]`（用于 `scripts/yt_media.py` 与 `scripts/bili_media.py` 的 `frames` / `scenes` / `asr`）
 
 ### 2. 安装本地 MCP 服务
 
@@ -140,16 +140,24 @@ uv --directory mcp-server sync --frozen
 
 ---
 
-## 可选能力：B 站网课与本地媒体脚本
+## 可选能力：B 站与 YouTube 网课 + 本地媒体脚本
 
-LearningOS 支持按需对接外部 [`@xzxzzx/bilibili-mcp`](https://github.com/XZXZZX-Ai/bilibili-mcp)（参见 [bilibili-mcp.example.json](mcp-server/configs/bilibili-mcp.example.json) 与 [bilibili-course.md](mcp-server/skills/learning-coach/references/bilibili-course.md)），用于拉取多 P 目录、字幕与高赞时间戳评论：
-- 首次使用时调用 `get_credential_setup_instructions` 获取指引，仅在本机终端隐藏提示中输入 Cookie——**严禁将 Cookie 写入聊天记录、配置文件或 Git**。
-- 当视频无原生字幕或需要截取板书/PPT 画面时，可独立调用 `mcp-server/scripts/bili_media.py`（`sprite` 使用公开预览雪碧图；`frames` 和 `asr` 需要 `FFmpeg` 与 `yt-dlp`）：
+LearningOS 坚持不膨胀核心 MCP 工具面（YouTube 接入 **+0 新 MCP 工具**），通过独立本地媒体脚本（`_media_common.py`、`bili_media.py`、`yt_media.py`）与 Skill 配合完成双平台网课闭环：
+
+- **B 站网课**：按需对接外部 [`@xzxzzx/bilibili-mcp`](https://github.com/XZXZZX-Ai/bilibili-mcp)（参见 [bilibili-mcp.example.json](mcp-server/configs/bilibili-mcp.example.json) 与 [bilibili-course.md](mcp-server/skills/learning-coach/references/bilibili-course.md)），用于拉取多 P 目录、字幕与高赞时间戳评论；首次使用调用 `get_credential_setup_instructions`，仅在本机终端隐藏提示中输入 Cookie——**严禁将 Cookie 写入聊天记录、配置文件或 Git**。
+- **YouTube 网课**：在本地住宅网络下通过 `mcp-server/scripts/yt_media.py` 免登录运行（参见 [youtube-course.md](mcp-server/skills/learning-coach/references/youtube-course.md)），支持 Playlist 目录、作者手工章节 vs 低质 AI 自动章节甄别、高赞热评、单一原语 VTT 抓取（硬拒 `tlang` 机翻轨道以防 HTTP 429）、定点单帧 `frames` 与 FFmpeg 自动换页 `scenes` 截屏，坚持零主号 Cookie 红线。
 
 ```bash
+# B 站视觉与云端转写辅件（sprite 免登录；frames / scenes / asr 需 FFmpeg 与 yt-dlp）
 python mcp-server/scripts/bili_media.py sprite BV1xx411c7mD --page 3
 python mcp-server/scripts/bili_media.py frames "https://www.bilibili.com/video/BV1xx411c7mD?p=3" --at 05:20,12:45
+python mcp-server/scripts/bili_media.py scenes BV1xx411c7mD --page 3 --start 05:00 --end 15:00 --max-frames 12
 python mcp-server/scripts/bili_media.py asr BV1xx411c7mD --page 3 --provider openai_compat
+
+# YouTube 免登录 CLI（目录 / 单一原语字幕 / 定点截帧 / 自动换页截 PPT / 云端 ASR）
+python mcp-server/scripts/yt_media.py meta 8VYT9TcUmKs --comments 10
+python mcp-server/scripts/yt_media.py subs 8VYT9TcUmKs
+python mcp-server/scripts/yt_media.py scenes 8VYT9TcUmKs --start 07:55 --end 09:15 --max-frames 8
 ```
 
 云端 ASR 仅从本机环境变量读取 `LEARNING_ASR_API_BASE`、`LEARNING_ASR_API_KEY` 与 `LEARNING_ASR_MODEL`（内置 `openai_compat`、`siliconflow`、`aliyun` 预设，非本机地址强制 HTTPS）。凭据与路径安全边界见 [SECURITY.md](SECURITY.md)。
@@ -200,7 +208,7 @@ learning-os/
 └── mcp-server/
     ├── configs/                           # 跨平台 learning-core 与可选 B 站 MCP 模板
     ├── pyproject.toml / uv.lock
-    ├── scripts/                           # bili_media.py 与 smoke_stdio.py
+    ├── scripts/                           # _media_common.py、bili_media.py、yt_media.py 与 smoke_stdio.py
     ├── skills/learning-coach/             # 精简主路由 SKILL.md 与按需加载参考文档
     ├── src/learning_core/
     │   ├── config.py / server.py / db.py
