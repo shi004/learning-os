@@ -28,8 +28,8 @@
   - 已知时间点时运行 `yt_media.py frames <url_or_id> --at 05:20,12:45` 精准单帧直截；
   - PPT 切换密集区间可运行 `yt_media.py scenes <url_or_id> --start 10:00 --end 25:00 --max-frames 12` 用 FFmpeg 自动检测换页帧；
   - 挑 1–3 张高价值图片用 `save_learning_artifact(artifact_type="image_copy", lecture_id=...)` 归档挂入讲义。
-- **密集手写板书 / 动态推导兜底（网页端 Gemini 辅助）**：
-  - 仅当静态截帧无法还原连续板书推导且视频为**公开链接**时，征得用户同意后按 `gemini-web-worker` 流程派给网页端 Gemini 辅助解读关键片段；
+- **密集手写板书 / 动态推导兜底（可选网页端多模态视频助手）**：
+  - 仅当静态截帧无法还原连续板书推导且视频为**公开链接**时，若当前宿主具备网页多模态视频理解或浏览器自动化能力，征得用户同意后可辅助解读关键片段；
   - **长视频截断注意**：网页端直贴 1–2 小时讲座常在 40–50 分钟发生后半段截断，须明确限定关注区间或结合本地逐字稿交叉核对。
 - **无字幕回退**：
   - 确认无可用字幕后，优先请用户提供飞书妙记 / 通义听悟导出；
@@ -39,5 +39,5 @@
 
 - **主号零 Cookie 红线**：公开课程始终坚持本机住宅 IP 免登录直连，**严禁将日常登录 YouTube 的 Edge/Chrome Cookie（`--cookies-from-browser`）喂给 `yt-dlp`**（易触发会话 Cookie 瞬时轮换失效及 3–30 天主账号封禁风险）。
 - **极端风控与登录态兜底**：
-  - 仅需登录/会员才能观看的课程，改用 `huashu-chrome` 直接读取用户本机真机浏览器当前标签页的 Transcript / 章节 DOM，不走命令行批跑；
+  - 仅需登录/会员才能观看的课程，改用当前宿主可用的浏览器 MCP / 扩展（如 Chrome DevTools MCP、Playwright MCP 等）直接读取用户本机真机浏览器当前标签页的 Transcript / 章节 DOM，不走命令行批跑；
   - 若日后公开视频遭遇 SABR 强制流或持续 403，提示用户先更新 `yt-dlp[default,curl-cffi]`，仍报错再按需在本地启用仅绑定 `127.0.0.1:4416` 的 `bgutil-ytdlp-pot-provider` HTTP 服务。
