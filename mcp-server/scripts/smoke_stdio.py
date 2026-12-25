@@ -18,7 +18,8 @@ TOOLS = {
     "health_check", "upsert_curriculum_dag", "search_knowledge", "plan_diagnostic_probe",
     "upsert_cards", "record_attempt", "get_interleaved_queue", "backtrack_prerequisites",
     "sync_obsidian_vault", "get_mastery_report",
-    "get_lecture_note", "save_lecture_note", "rename_lectures", "save_learning_artifact", "open_learning_studio",
+    "get_lecture_note", "save_lecture_note", "rename_lectures", "delete_lectures", "save_learning_artifact",
+    "open_learning_studio",
     "save_source_material", "search_sources", "resolve_misconception", "audit_knowledge_base",
 }
 
@@ -39,7 +40,7 @@ async def exercise(session, paths, *, headless):
     available = await session.list_tools()
     tools = {tool.name: tool for tool in available.tools}
     all_tools = TOOLS - {"open_learning_studio"} if headless else TOOLS | STUDIO_TOOLS
-    assert len(TOOLS) == 19 and len(STUDIO_TOOLS) == 6 and len(tools) == (18 if headless else 25)
+    assert len(TOOLS) == 20 and len(STUDIO_TOOLS) == 6 and len(tools) == (19 if headless else 26)
     assert set(tools) == all_tools, available
     resources = await session.list_resources()
     if headless:
@@ -294,6 +295,13 @@ async def exercise(session, paths, *, headless):
     assert (root / renamed["new_path"]).is_file() and not rename["warnings"]
     assert "00_知识地图.canvas" in " ".join(rename["rewritten_files"])
     assert "|01 栈与队列]]" in (root / topic["vault_relative_path"]).read_text(encoding="utf-8")
+    del_preview = await call("delete_lectures", subject_id="ds", lecture_ids=["fifo-topic"],
+                             redirect_to={"fifo-topic": "first"}, dry_run=True)
+    assert del_preview["dry_run"] and (root / topic["vault_relative_path"]).is_file()
+    deleted = await call("delete_lectures", subject_id="ds", lecture_ids=["fifo-topic"],
+                         redirect_to={"fifo-topic": "first"}, dry_run=False)
+    assert not deleted["dry_run"] and not (root / topic["vault_relative_path"]).exists()
+    assert (root / deleted["deleted"][0]["trash_path"]).is_file()
     _require(called == all_tools, f"Missing tool calls: {sorted(all_tools - called)}")
 
 
@@ -318,9 +326,9 @@ async def main():
                 async with ClientSession(reader, writer) as session:
                     await exercise(session, paths, headless=headless)
     if headless:
-        print("MCP stdio passed for all 18 headless tools. Studio tools and resource absent.")
+        print("MCP stdio passed for all 19 headless tools. Studio tools and resource absent.")
     else:
-        print("MCP stdio passed for all 25 tools (19 model-visible and 6 app-only).")
+        print("MCP stdio passed for all 26 tools (20 model-visible and 6 app-only).")
 
 
 if __name__ == "__main__":

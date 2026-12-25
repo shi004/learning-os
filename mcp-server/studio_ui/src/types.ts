@@ -145,6 +145,24 @@ type Misconception = {
   scope?: string;
   occurrence_count: number;
 };
+export type RoadmapItem = {
+  subject_id: string;
+  subject_name: string;
+  title: string;
+  vault_relative_path: string;
+  file_uri: string;
+  content: string;
+  truncated?: boolean;
+};
+export type SourceSummary = {
+  source_id: string;
+  subject_id: string;
+  title: string;
+  source_type: string;
+  source_url?: string;
+  page_count: number;
+  file_uri: string;
+};
 export type StudioState = {
   active_subject_id: string | null;
   view: View;
@@ -156,7 +174,8 @@ export type StudioState = {
   mistakes: Mistake[];
   misconceptions: Misconception[];
   lectures: LectureSummary[];
-  sources: { source_id: string; subject_id: string; title: string; source_type: string; page_count: number; file_uri: string }[];
+  roadmaps?: RoadmapItem[];
+  sources: SourceSummary[];
 };
 
 export type Launch = Scope & { as_of: string; default_launch?: boolean; subjects?: string[] };

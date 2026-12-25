@@ -49,11 +49,11 @@ def test_host_profiles_and_disabled_tool_patterns(vault, monkeypatch):
         return {tool.name for tool in await instance.list_tools()}, await instance.list_resources()
 
     default, resources = asyncio.run(inspect())
-    assert len(default) == 25
+    assert len(default) == 26
     assert {str(resource.uri) for resource in resources} == {server.STUDIO_URI}
     monkeypatch.setenv("LEARNING_HOST_PROFILE", "headless")
     headless, resources = asyncio.run(inspect())
-    assert len(headless) == 18 and not resources
+    assert len(headless) == 19 and not resources
     assert headless == {tool for tool in default if not tool.startswith("studio_")} - {"open_learning_studio"}
     monkeypatch.setenv("LEARNING_HOST_PROFILE", "antigravity")
     monkeypatch.setenv("LEARNING_DISABLED_TOOLS", " studio_*, search_?, record_attempt, audit_* ,")
@@ -84,7 +84,8 @@ def test_read_only_blocks_all_write_tools(vault, monkeypatch, setting):
         (server.upsert_curriculum_dag, ({}, [])), (server.upsert_cards, ([],)),
         (server.record_attempt, ("window", "s", "drill", 0)), (server.resolve_misconception, ("window",)),
         (server.sync_obsidian_vault, ()), (server.save_lecture_note, ("net", "first", "First", ["window"])),
-        (server.rename_lectures, ("net", [], False)), (server.save_learning_artifact, ("net", "demo_html", "demo.html")),
+        (server.rename_lectures, ("net", [], False)), (server.delete_lectures, ("net", ["first"], None, False)),
+        (server.save_learning_artifact, ("net", "demo_html", "demo.html")),
         (server.save_source_material, ("net", "Source")), (server.studio_submit_drill, ("window", "card", "s")),
         (server.studio_sync_vault, ()),
     ):
@@ -125,7 +126,7 @@ def test_learning_coach_documents_host_and_managed_frontmatter_contracts():
     schema = (refs / "obsidian-schema.md").read_text(encoding="utf-8")
     course = (refs / "bilibili-course.md").read_text(encoding="utf-8")
 
-    assert "Antigravity 19 / Headless 18" in skill
+    assert "Antigravity 20 / Headless 19" in skill
     assert "| `open_learning_studio` | 仅限 Antigravity" in skill
     for guide in (skill, contracts):
         assert "`LEARNING_HOST_PROFILE=headless`" in guide

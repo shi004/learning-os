@@ -38,7 +38,7 @@ HEADING = re.compile(r"^ {0,3}#{1,3}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 START = "<!-- LEARNING_CORE:START -->"
 END = "<!-- LEARNING_CORE:END -->"
 MARKERS = re.compile(r"^(" + re.escape(START) + "|" + re.escape(END) + r")[ \t]*(?=\r?$)", re.MULTILINE)
-METADATA = "source_id, subject_id, title, source_type, chunk_count, page_count, vault_relative_path"
+METADATA = "source_id, subject_id, title, source_type, source_url, chunk_count, page_count, vault_relative_path"
 CLOCK = r"(?:\d+:)?\d{1,3}:[0-5]\d"
 TRANSCRIPT_CLOCK = rf"{CLOCK}(?:[.,]\d{{1,3}})?"
 SUB_CLOCK = r"\d+(?::\d{2})?:[0-5]\d[.,]\d{3}"

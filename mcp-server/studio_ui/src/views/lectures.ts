@@ -1,18 +1,19 @@
 import { App } from "@modelcontextprotocol/ext-apps/app-with-deps";
 import { openLecture, operate, refresh } from "../controller";
-import { call, canMessageChat, sendChatMessage } from "../host";
+import { call, canMessageChat, openExternalLink, safeExternalUrl, sendChatMessage } from "../host";
 import { renderInlineMarkdown, renderMarkdown } from "../markdown";
 import { buildDetourPrompt, chatBtn } from "../quote_dock";
 import { toggleLectureFocus } from "../reading_preferences";
 import { readingSession, scheduleSession, visibleSection } from "../session";
 import { app, content, lectureKey, lectureState, runtime, sameLecture, scope, setStatus, studioActions } from "../state";
-import type { LectureDetail, LectureKey, LectureSummary } from "../types";
+import type { LectureDetail, LectureKey, LectureSummary, RoadmapItem } from "../types";
 import { btn, el, errorMessage, panel, pill, truncateVisual } from "../ui";
 import { boolean, number, object, optional, string } from "zod/v4-mini";
 
 let filePaneSupported = true;
 const filePaneErrors = new Map<string, string>();
 const sourceDrawerOpen = new Set<string>();
+const collapsedLectureSubjects = new Set<string>();
 const openQaByLecture = new Map<string, Set<string>>();
 
 function hydrateMaskState(detail: LectureDetail): MaskState | undefined {
@@ -107,13 +108,17 @@ function numberingParent(parent: LectureSummary, child: LectureSummary) {
   return Boolean(a && b && base(a[1]) === base(b[1]) && suffix !== longer && longer.startsWith(suffix));
 }
 
-function lectureTree(lectures: LectureSummary[]) {
+function lectureTree(lectures: LectureSummary[], showSubjectBadge = false) {
   const list = el("nav", undefined, "lecture-list");
   list.setAttribute("aria-label", "讲义列表");
   const compareTitle = new Intl.Collator("zh-Hans", { numeric: true, sensitivity: "base" }).compare;
   const compare = (a: LectureSummary, b: LectureSummary) => {
+    const topicDiff = Number(isTopic(a)) - Number(isTopic(b));
+    if (topicDiff) return topicDiff;
     const left = lectureNumber(a), right = lectureNumber(b);
-    if (left && right && isTopic(a) === isTopic(b)) {
+    const hasNumberDiff = Number(!left) - Number(!right);
+    if (hasNumberDiff) return hasNumberDiff;
+    if (left && right) {
       const [aMajor, aMinor = -1] = left[1].split("-").map(Number);
       const [bMajor, bMinor = -1] = right[1].split("-").map(Number);
       const numbering = aMajor - bMajor || aMinor - bMinor || compareTitle(left[2] ?? "", right[2] ?? "");
@@ -171,10 +176,12 @@ function lectureTree(lectures: LectureSummary[]) {
     if (depth) card.style.setProperty("--lecture-tree-depth", String(Math.min(depth, 4)));
     card.type = "button";
     card.disabled = runtime.busy;
-    if (sameLecture(lectureState.lectureSelection, lecture)) card.setAttribute("aria-current", "page");
+    if (!lectureState.roadmapSubjectId && sameLecture(lectureState.lectureSelection, lecture)) {
+      card.setAttribute("aria-current", "page");
+    }
     card.addEventListener("click", () => void openLecture(lecture));
     card.append(el("strong", lecture.title));
-    if (scope().subject_id === null && !depth) card.append(el("span", lecture.subject_name, "muted"));
+    if (showSubjectBadge && !depth) card.append(el("span", lecture.subject_name, "muted"));
     const parents = topicBranch.has(lecture) ? sourcesFor(lecture) : [];
     if (parents.length) {
       const tags = el("div", undefined, "chip-wrap lecture-parent-tags");
@@ -198,47 +205,121 @@ function lectureTree(lectures: LectureSummary[]) {
   return list;
 }
 
+function groupedLectureList(lectures: LectureSummary[]) {
+  const container = el("div", undefined, "lecture-groups");
+  const subjectOrder = new Map((runtime.state?.subjects ?? []).map((subject, idx) => [subject.subject_id, idx]));
+  const bySubject = new Map<string, { subject_id: string; subject_name: string; items: LectureSummary[] }>();
+  for (const lecture of lectures) {
+    let bucket = bySubject.get(lecture.subject_id);
+    if (!bucket) {
+      bucket = { subject_id: lecture.subject_id, subject_name: lecture.subject_name, items: [] };
+      bySubject.set(lecture.subject_id, bucket);
+    }
+    bucket.items.push(lecture);
+  }
+  const groups = Array.from(bySubject.values()).sort((a, b) => {
+    const ia = subjectOrder.get(a.subject_id) ?? Number.MAX_SAFE_INTEGER;
+    const ib = subjectOrder.get(b.subject_id) ?? Number.MAX_SAFE_INTEGER;
+    return ia - ib || a.subject_id.localeCompare(b.subject_id);
+  });
+  for (const group of groups) {
+    const details = el("details", undefined, "lecture-subject-group");
+    details.dataset.subjectId = group.subject_id;
+    details.open = !collapsedLectureSubjects.has(group.subject_id);
+    details.addEventListener("toggle", () => {
+      if (!details.isConnected) return;
+      if (details.open) collapsedLectureSubjects.delete(group.subject_id);
+      else collapsedLectureSubjects.add(group.subject_id);
+    });
+    const summary = el("summary", undefined, "lecture-subject-summary");
+    summary.append(el("span", group.subject_name, "lecture-subject-title"), el("span", `${group.items.length} 讲`, "muted"));
+    details.append(summary, lectureTree(group.items, false));
+    container.append(details);
+  }
+  return container;
+}
+
 function lectureLibrary(lectures: LectureSummary[], detail?: LectureDetail) {
   const { section: library, head } = panel("课程讲义", "共 " + lectures.length + " 讲");
   library.classList.add("lecture-library");
-  library.append(lectures.length ? lectureTree(lectures) : el("p", "当前范围暂无课程讲义。", "empty-note"));
-  const owner = scope().subject_id ?? detail?.subject_id;
-  const renumberLectures = lectures.filter((lecture) => lecture.subject_id === owner);
+  if (lectures.length) {
+    library.append(scope().subject_id === null ? groupedLectureList(lectures) : lectureTree(lectures, false));
+  } else {
+    library.append(el("p", "当前范围暂无课程讲义。", "empty-note"));
+  }
+  const owner = scope().subject_id ?? lectureState.roadmapSubjectId ?? detail?.subject_id;
+  const renumberLectures = owner ? lectures.filter((lecture) => lecture.subject_id === owner) : [];
   if (renumberLectures.length && canMessageChat()) {
     const lectureList = renumberLectures.map(({ lecture_id, title }) => ({ lecture_id, title }));
-    const prompt = [
+    const subjectTitle = runtime.state?.subjects.find((subject) => subject.subject_id === owner)?.title ?? renumberLectures[0].subject_name;
+    const actionsWrap = el("div", undefined, "lecture-head-actions");
+    const renumberPrompt = [
       "请帮我整理课程讲义编号。科目 ID 为 " + owner + "。",
       "现有讲义（lecture_id 和 title）",
       JSON.stringify(lectureList, null, 2),
       "请先用 rename_lectures 的 dry_run 核验，再给出旧编号与标题 → 新编号与标题的预览表，保留每篇讲义的 lecture_id。等我明确确认后，再调用 rename_lectures 一次性应用。",
     ].join("\n");
-    const renumber = chatBtn("整理编号 ↗", prompt, true, "lecture-renumber");
+    const renumber = chatBtn("整理编号 ↗", renumberPrompt, true, "lecture-renumber");
     if (renumber) {
-      const title = runtime.state?.subjects.find((subject) => subject.subject_id === owner)?.title ?? renumberLectures[0].subject_name;
-      renumber.title = "整理「" + title + "」的讲义编号";
-      head.append(renumber);
+      renumber.title = "整理「" + subjectTitle + "」的讲义编号";
+      actionsWrap.append(renumber);
     }
+    if (renumberLectures.length >= 2) {
+      const mergePrompt = [
+        "请帮我盘点并整理该课程的多篇讲义，检查重叠内容并给出跨讲义去重合并方案。科目 ID 为 " + owner + "。",
+        "现有讲义（lecture_id 和 title）",
+        JSON.stringify(lectureList, null, 2),
+        "请先用 get_lecture_note 读取各讲义正文，给出保留/合并方案预览表（明确增量小节、追问、附件、concept_ids 迁入与旧讲义是否含个人手写笔记 user_notes）。等我明确确认后，再执行 save_lecture_note 合并内容、delete_lectures(dry_run=true→确认→dry_run=false) 将多余旧讲义移入回收站并重定向双链、按需 rename_lectures 顺排编号，最后 sync_obsidian_vault。",
+      ].join("\n");
+      const merge = chatBtn("合并去重 ↗", mergePrompt, true, "lecture-merge");
+      if (merge) {
+        merge.title = "盘点并合并去重「" + subjectTitle + "」的多篇讲义";
+        actionsWrap.append(merge);
+      }
+    }
+    if (actionsWrap.childElementCount) head.append(actionsWrap);
   }
   const drawerKey = JSON.stringify(owner ?? null);
-  const sources = (runtime.state?.sources ?? []).filter((source) => !owner || owner === source.subject_id);
+  const allRoadmaps = runtime.state?.roadmaps ?? [];
+  const roadmaps = scope().subject_id === null ? allRoadmaps : allRoadmaps.filter((item) => item.subject_id === scope().subject_id);
+  const sources = (runtime.state?.sources ?? []).filter((source) => scope().subject_id === null || scope().subject_id === source.subject_id);
   const drawer = el("details", undefined, "lecture-sources");
-  drawer.open = sourceDrawerOpen.has(drawerKey);
+  drawer.open = sourceDrawerOpen.has(drawerKey) || Boolean(lectureState.roadmapSubjectId);
   drawer.addEventListener("toggle", () => {
     if (!drawer.isConnected) return;
     if (drawer.open) sourceDrawerOpen.add(drawerKey);
     else sourceDrawerOpen.delete(drawerKey);
   });
-  drawer.append(el("summary", `参考资料库 (${sources.length} 份)`));
+  drawer.append(el("summary", `参考资料库 (${roadmaps.length + sources.length} 份)`));
+  for (const roadmap of roadmaps) {
+    const label = scope().subject_id === null ? `${roadmap.subject_name} · 路线与必读清单` : "路线与必读清单";
+    const item = btn(label, () => {
+      lectureState.roadmapSubjectId = roadmap.subject_id;
+      studioActions.render();
+    }, "btn btn-sm lecture-roadmap-btn", runtime.busy);
+    item.title = roadmap.title;
+    if (lectureState.roadmapSubjectId === roadmap.subject_id) item.setAttribute("aria-current", "page");
+    item.append(el("span", "路线", "muted"));
+    drawer.append(item);
+  }
   for (const source of sources) {
     const meta = source.source_type.toUpperCase() + (source.source_type === "pdf" ? ` · ${source.page_count} 页` : "");
+    const row = el("div", undefined, "lecture-source-row");
     const file = btn(source.title, () => void openLectureFile(source.file_uri), "btn btn-sm lecture-source-file",
       runtime.busy || !filePaneSupported || !source.file_uri.startsWith("file://"));
     file.append(el("span", meta, "muted"));
-    drawer.append(file);
+    row.append(file);
+    const extUrl = source.source_url ? safeExternalUrl(source.source_url) : null;
+    if (extUrl) {
+      const extBtn = btn("原址 ↗", () => void openExternalLink(extUrl), "btn btn-sm btn-ghost lecture-source-ext", runtime.busy);
+      extBtn.title = extUrl;
+      row.append(extBtn);
+    }
+    drawer.append(row);
     const notice = filePaneErrors.get(source.file_uri);
     if (notice) drawer.append(el("p", notice, "lecture-file-error"));
   }
-  if (!sources.length) drawer.append(el("p", "暂无已归档资料。", "muted"));
+  if (!roadmaps.length && !sources.length) drawer.append(el("p", "暂无路线清单或已归档资料。", "muted"));
   library.append(drawer);
   return library;
 }
@@ -493,13 +574,79 @@ function maskLecture(article: HTMLElement, study: MaskState, all: HTMLButtonElem
   sync(false);
 }
 
+function renderRoadmapReader(roadmap: RoadmapItem, hasLectures: boolean) {
+  const reader = el("article", undefined, "panel lecture-reader");
+  const article = el("div", undefined, "lecture-article lecture-roadmap-article");
+  const header = el("header", undefined, "lecture-header");
+  const titleRow = el("div", undefined, "lecture-title-row");
+  titleRow.append(el("h2", roadmap.title, "lecture-title"), pill(roadmap.subject_name, "state-learning"));
+  header.append(titleRow);
+
+  const actions = el("div", undefined, "action-row lecture-actions");
+  if (hasLectures) {
+    actions.append(btn("← 返回讲义", () => {
+      lectureState.roadmapSubjectId = undefined;
+      studioActions.render();
+    }, "btn btn-sm", runtime.busy));
+  }
+  if (filePaneSupported && roadmap.file_uri.startsWith("file://")) {
+    actions.append(btn("打开原文件", () => void openLectureFile(roadmap.file_uri), "btn btn-sm", runtime.busy));
+  }
+  if (actions.childElementCount) header.append(actions);
+  const fileError = filePaneErrors.get(roadmap.file_uri);
+  if (fileError) header.append(el("p", fileError, "lecture-file-error"));
+  article.append(header);
+
+  const prose = el("div", undefined, "lecture-copy lecture-prose md-rich");
+  prose.append(renderMarkdown(roadmap.content));
+  article.append(prose);
+  if (roadmap.truncated) {
+    article.append(el("p", "路线清单较长已截断预览，可点击「打开原文件」查看完整内容。", "muted"));
+  }
+  reader.append(article);
+  return reader;
+}
+
 export function renderLectures(lectures: LectureSummary[]) {
-  if (!lectures.length) {
+  const allRoadmaps = runtime.state?.roadmaps ?? [];
+  const activeRoadmap = lectureState.roadmapSubjectId
+    ? allRoadmaps.find((item) => item.subject_id === lectureState.roadmapSubjectId)
+    : undefined;
+  if (!lectures.length && !activeRoadmap) {
     return lectureLibrary(lectures);
   }
-  const detail = lectureState.lectureDetail && sameLecture(lectureState.lectureDetail, lectureState.lectureSelection) ? lectureState.lectureDetail : undefined;
-  const collapsed = lectureState.lectureSidebarCollapsed && Boolean(detail);
+  const detail = !activeRoadmap && lectureState.lectureDetail && sameLecture(lectureState.lectureDetail, lectureState.lectureSelection)
+    ? lectureState.lectureDetail : undefined;
+  const collapsed = lectureState.lectureSidebarCollapsed && Boolean(detail || activeRoadmap);
   const stage = el("div", undefined, "lecture-stage");
+
+  if (activeRoadmap) {
+    const bar = el("div", undefined, "lecture-sticky-bar");
+    bar.setAttribute("role", "region");
+    bar.setAttribute("aria-label", "路线清单阅读控制栏");
+    const dirBtn = btn(
+      collapsed ? "☰ 展开目录 (" + lectures.length + ")" : "☰ 收起目录",
+      toggleLectureFocus,
+      "btn btn-sm" + (collapsed ? "" : " btn-ghost"),
+    );
+    dirBtn.setAttribute("aria-pressed", String(collapsed));
+    const barTitle = el("span", activeRoadmap.title, "lecture-sticky-title");
+    barTitle.title = activeRoadmap.title;
+    const barRight = el("div", undefined, "lecture-sticky-right");
+    const topBtn = btn("↑ 顶部", () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }, "btn btn-ghost btn-sm");
+    topBtn.title = "回到页面顶部";
+    barRight.append(topBtn);
+    bar.append(dirBtn, barTitle, barRight);
+    stage.append(bar);
+
+    const layout = el("div", undefined, "lecture-layout" + (collapsed ? " is-focused" : ""));
+    if (!collapsed) layout.append(lectureLibrary(lectures, detail));
+    layout.append(renderRoadmapReader(activeRoadmap, lectures.length > 0));
+    stage.append(layout);
+    return stage;
+  }
   const step = detail && readingSession.stepMode[lectureKey(detail)];
   const stepping = Boolean(step?.enabled && detail?.sections.length);
   const currentStep = detail ? stepIndex(detail) : 0;

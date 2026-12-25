@@ -14,6 +14,7 @@ export function setState(next: StudioState) {
     practice.drill = undefined;
     lectureState.lectureSelection = undefined;
     lectureState.lectureDetail = undefined;
+    lectureState.roadmapSubjectId = undefined;
     graphState.graphSelection = undefined;
     graphState.graphFocus = undefined;
     graphState.graphNeedsFit = true;
@@ -29,6 +30,14 @@ export function setState(next: StudioState) {
   ) {
     lectureState.lectureSelection = undefined;
     lectureState.lectureDetail = undefined;
+  }
+  if (next.view !== "lectures") {
+    lectureState.roadmapSubjectId = undefined;
+  } else if (
+    lectureState.roadmapSubjectId &&
+    !(next.roadmaps ?? []).some((item) => item.subject_id === lectureState.roadmapSubjectId)
+  ) {
+    lectureState.roadmapSubjectId = undefined;
   }
   runtime.state = next;
   ensureDefaultDrill(next);
@@ -56,6 +65,7 @@ function clearLectureJump() {
 }
 
 export function openLecture(lecture: LectureKey, jump?: LectureJump) {
+  lectureState.roadmapSubjectId = undefined;
   const current = scope();
   const subject_id = current.subject_id === null ? null : lecture.subject_id;
   if (current.view === "lectures" && subject_id === current.subject_id) {
@@ -86,6 +96,7 @@ export function refresh(next = scope(), target: {
       if (next.subject_id === null) graphState.allGraphView = "concepts";
     }
     if (next.view === "lectures") {
+      if (target.lecture) lectureState.roadmapSubjectId = undefined;
       const selected = updated.lectures.find((lecture) => sameLecture(lecture, target.lecture ?? (target.resetLecture ? undefined : lectureState.lectureSelection)))
         ?? updated.lectures[0];
       if (selected) {

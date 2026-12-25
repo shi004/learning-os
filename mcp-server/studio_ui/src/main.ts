@@ -5,7 +5,7 @@ import {
 } from "@modelcontextprotocol/ext-apps/app-with-deps";
 import { applyPendingLaunch, refresh, savedLecture, setState } from "./controller";
 import { renderHeader } from "./header";
-import { mermaidIsDark, responseData } from "./host";
+import { mermaidIsDark, openExternalLink, responseData } from "./host";
 import { hydrateMermaidBlocks } from "./markdown";
 import { chatBtn, hideQuotePopover, quoteBlocks, quoteResize, renderQuoteDock } from "./quote_dock";
 import {
@@ -39,6 +39,16 @@ import { graphState, renderKnowledgeGraph } from "./views/dag";
 import { loadLecture, renderLectures, setStep } from "./views/lectures";
 import { renderMistakes } from "./views/mistakes";
 import { renderRestBanner, renderToday, updateRest } from "./views/today";
+
+content.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const extLink = event.target.closest<HTMLAnchorElement>("a.md-link[data-external-url]");
+  if (!extLink?.dataset.externalUrl) return;
+  if (extLink.closest(".study-mask.is-masked")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  void openExternalLink(extLink.dataset.externalUrl);
+}, true);
 
 content.addEventListener("click", (event) => {
   const toggle = event.target instanceof Element
@@ -226,7 +236,8 @@ function isFullStudioState(value: unknown): value is StudioState {
     typeof candidate.analytics === "object" && candidate.analytics !== null &&
     Array.isArray(candidate.mistakes) &&
     Array.isArray(candidate.misconceptions) &&
-    Array.isArray(candidate.lectures)
+    Array.isArray(candidate.lectures) &&
+    (candidate.roadmaps === undefined || Array.isArray(candidate.roadmaps))
   );
 }
 

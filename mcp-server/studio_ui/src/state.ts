@@ -24,6 +24,7 @@ export const runtime = {
 export const lectureState = {
   lectureSelection: undefined as LectureKey | undefined,
   lectureDetail: undefined as LectureDetail | undefined,
+  roadmapSubjectId: undefined as string | undefined,
   lectureSidebarCollapsed: false,
   jumpTarget: undefined as LectureJump | undefined,
   stepExtra: undefined as { lecture: LectureKey; section_id: string } | undefined,

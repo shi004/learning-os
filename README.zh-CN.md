@@ -26,13 +26,13 @@
 - **教学法放在模块化 Skill（`learning-coach`）**：负责苏格拉底追问、二分法撞边界摸底、四步渐进撤除脚手架例题、费曼复述，以及可选的无阻塞编程伴学子模式。
 - **确定性认知状态放在轻量 Python MCP 内核（`learning-core`）**：FSRS-6 调度、先修 DAG 回溯、0-Token 错因分诊、单题 3 轮卡壳熔断、12 小时跨夜独立复测门控与 0-Token 知识库体检全部用确定性代码执行，不把 LLM Token 浪费在记账和排程上。
 - **可读可改的知识资产放在 Obsidian**：课程讲义、概念卡片、双栏错题本与 `.canvas` 知识白板全部是标准本地 Markdown / JSON 文件，自动同步块之外的手写笔记永远由你掌控。
-- **交互面板可选且 100% 离线**：`Learning Studio` 打包为单个离线 HTML MCP App（零外网请求），供支持 MCP Apps 协议的宿主渲染；若你偏好命令行/纯对话工作流、宿主未启用 MCP App 渲染，或希望进一步压缩工具上下文，可随时切换 `headless` 模式（仅暴露 18 个核心工具）。
+- **交互面板可选且 100% 离线**：`Learning Studio` 打包为单个离线 HTML MCP App（零外网请求），供支持 MCP Apps 协议的宿主渲染；若你偏好命令行/纯对话工作流、宿主未启用 MCP App 渲染，或希望进一步压缩工具上下文，可随时切换 `headless` 模式（仅暴露 19 个核心工具）。
 
 ```mermaid
 flowchart LR
     Host["MCP 宿主 (Antigravity / DeepSeek Harness / Claude Code / Codex / Claude Desktop)"]
     Skill["learning-coach Skill (SKILL.md + references/)"]
-    MCP["learning-core MCP (默认 25 工具 / headless 18 工具)"]
+    MCP["learning-core MCP (默认 26 工具 / headless 19 工具)"]
     Studio["Learning Studio (离线单文件 HTML 面板)"]
     DB[("SQLite v4 + FTS5 trigram")]
     Vault[("Obsidian Vault (Markdown + .canvas)")]
@@ -74,7 +74,7 @@ Learning Studio 在支持 MCP App 的宿主中完全离线运行（仓库已内�
 - **FSRS-6 调度与真值卫生**：按掌握状态动态选择脚手架题梯（`worked → faded → variant → mixed`），按最近真实作答 LRU 轮换卡片，持久化完整 `review_log_json`；演示/模拟作答通过 `is_simulated` 严格与真实调度隔离；重度提示（`hint_tier_used >= 2`）触发遗忘回退且阻断虚高晋级；内置 JOL 过度自信校准、3 轮熔断与至少 12 小时跨夜独立复测门控。
 - **SQLite 与 FTS5 trigram 全文检索**：内置幂等自动建表与结构演进，知识检索优先精确概念/卡片 ID，FTS5 trigram 覆盖概念、题卡、讲义标题/正文/问答与资料库，短中文关键词同样稳定召回，摆脱自由文本卡组名碎片化。
 - **跨科目误解账本与 0-Token 知识库体检**：`audit_knowledge_base` 自动检查无合格卡概念、反复遗忘项、待质检卡、可结案误解、缺失讲义附件与失效同步路径；复核后通过 `resolve_misconception` 结案，真实再犯自动重开。
-- **Obsidian 无损同步与课程讲义工作流**：同步知识地图、活跃项置顶的误解账本、概念卡片（自动块标记外手写区完整保留）、双栏错题本与 `.canvas` 知识白板（保留用户手绘节点、连线与标签）。讲义支持 SHA-256 增量索引、离线附件与带崩溃恢复日志的批量重编号预览（`rename_lectures(dry_run=True)`）。
+- **Obsidian 无损同步与课程讲义工作流**：同步知识地图、活跃项置顶的误解账本、概念卡片（自动块标记外手写区完整保留）、双栏错题本与 `.canvas` 知识白板（保留用户手绘节点、连线与标签）。讲义支持 SHA-256 增量索引、离线附件、带崩溃恢复日志的批量重编号（`rename_lectures(dry_run=True)`）、跨讲义去重合并与安全移入 `vault/.trash/` 回收站（`delete_lectures`，默认 `dry_run=True`、手写区 `user_notes` 硬拦截与 `redirect_to` 全库双链重定向），以及 Studio 内路线清单阅读与安全外链打开。
 - **多格式资料与网课逐字稿入库**：支持 PDF、Markdown、TXT、`.srt`、`.vtt`（自动剥离 YouTube 滚动自动字幕标签并做相邻重叠去重）、B 站字幕 JSON、飞书妙记、通义听悟与 B 站/YouTube 逐字稿与热评；检索统一标注 `data_trust: "untrusted_excerpt"`，并生成规范秒级跳转链接（B 站 `?p=3&t=312`、YouTube `&t=312s`）。
 - **模块化 `learning-coach` Skill**：精简主路由 `SKILL.md` 按场景按需加载课程拆解、苏格拉底训练环（含非选择题结算自适应示范完整作答）、六维出题质检、讲义归档、B 站与 YouTube 长课流程、Obsidian 结构规范与可选无阻塞编程伴学子模式。
 
@@ -120,8 +120,8 @@ uv --directory mcp-server sync --frozen
 ```
 
 > **宿主配置档位**：
-> - `antigravity` *（默认）*：暴露 **25 个工具**（**19 个模型可见** + **6 个仅 Studio 面板内部调用**）及离线 Studio HTML MCP App 资源（`ui://`），适用于 Antigravity 等支持 MCP Apps 渲染的宿主。
-> - `headless`：仅暴露 **18 个模型可见工具**（省略 Studio 工具与 HTML 资源），适用于命令行/无面板工作流、未启用 MCP App 渲染的宿主，或希望精简工具上下文的场景。
+> - `antigravity` *（默认）*：暴露 **26 个工具**（**20 个模型可见** + **6 个仅 Studio 面板内部调用**）及离线 Studio HTML MCP App 资源（`ui://`），适用于 Antigravity 等支持 MCP Apps 渲染的宿主。
+> - `headless`：仅暴露 **19 个模型可见工具**（省略 Studio 工具与 HTML 资源），适用于命令行/无面板工作流、未启用 MCP App 渲染的宿主，或希望精简工具上下文的场景。
 
 ### 4. 启用 `learning-coach` Skill 并打开 Obsidian Vault
 1. 将 [mcp-server/skills/learning-coach/](mcp-server/skills/learning-coach/) 复制或软链到你的宿主 Skills 目录（如 `~/.gemini/config/skills/learning-coach`、`~/.dsh/skills/learning-coach`、`~/.claude/skills/learning-coach` 或 `~/.codex/skills/learning-coach`）。
@@ -133,7 +133,7 @@ uv --directory mcp-server sync --frozen
 | --- | --- |
 | `LEARNING_DB_PATH` | SQLite 数据库路径（默认 `~/LearningOS/data/state.db`） |
 | `LEARNING_VAULT_PATH` | Obsidian Vault 路径（默认 `~/LearningOS/vault`） |
-| `LEARNING_HOST_PROFILE` | `antigravity`（默认 25 工具）或 `headless`（18 工具，无 Studio） |
+| `LEARNING_HOST_PROFILE` | `antigravity`（默认 26 工具）或 `headless`（19 工具，无 Studio） |
 | `LEARNING_DISABLED_TOOLS` | 逗号分隔的工具名或 glob，如 `studio_*,open_learning_studio` |
 | `LEARNING_READ_ONLY` | `1` / `true` / `yes` 启用只读模式（首次建库或迁移请先以可写模式启动） |
 | `LEARNING_STUDIO_HTML` | 可选自定义本地 `studio.html` 路径（文件变更自动刷新缓存） |

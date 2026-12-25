@@ -1299,8 +1299,38 @@ h1, h2, h3, h4, p { margin: 0; }
   overflow: auto;
   scrollbar-width: thin;
 }
-.lecture-library .panel-head { flex-wrap: wrap; align-items: center; }
-.lecture-renumber { flex-shrink: 0; white-space: nowrap; }
+.lecture-library .panel-head { flex-wrap: wrap; align-items: center; gap: 8px; }
+.lecture-head-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.lecture-renumber, .lecture-merge { flex-shrink: 0; white-space: nowrap; }
+.lecture-groups { display: grid; gap: 10px; min-width: 0; }
+.lecture-subject-group {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 6px 8px 8px;
+  background: var(--bg-subtle, transparent);
+}
+.lecture-subject-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 4px 2px;
+  font-weight: 640;
+  color: var(--ink-strong);
+  list-style: none;
+}
+.lecture-subject-summary::-webkit-details-marker { display: none; }
+.lecture-subject-summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-inline-end: 6px;
+  color: var(--ink-secondary);
+  transition: transform 0.14s ease;
+}
+.lecture-subject-group[open] > .lecture-subject-summary::before { transform: rotate(90deg); }
+.lecture-subject-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lecture-subject-group > .lecture-list { margin-top: 8px; }
 .lecture-list, .lecture-reader, .lecture-copy {
   display: grid;
   gap: 12px;
@@ -1313,7 +1343,22 @@ h1, h2, h3, h4, p { margin: 0; }
 .lecture-sources { border-top: 1px solid var(--border-subtle); margin-top: 10px; padding-top: 8px; }
 .lecture-sources summary { color: var(--ink-secondary); cursor: pointer; font-weight: 620; }
 .lecture-sources > :not(summary) { margin-top: 6px; }
-.lecture-source-file {
+.lecture-source-row { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+.lecture-source-row > .lecture-source-file { flex: 1; min-width: 0; }
+.lecture-source-ext { flex: none; white-space: nowrap; }
+.lecture-roadmap-btn[aria-current="page"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.md-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.md-link:hover { opacity: 0.85; }
+.lecture-source-file, .lecture-roadmap-btn {
   display: flex;
   justify-content: space-between;
   gap: 8px;

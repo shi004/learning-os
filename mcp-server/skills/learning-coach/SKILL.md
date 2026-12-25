@@ -26,6 +26,7 @@ description: Evidence-based learning coach backed by learning-core MCP. Use for 
 
 - 用 `get_lecture_note(subject_id, lecture_id)` 读完旧讲义，再决定是否设置 `replace_sections=true` 或 `replace_qa=true`。平时按小节增量写入，收尾合并关联追问。
 - 调整讲义编号先用 `rename_lectures(dry_run=true)`，展示旧标题及路径到新标题及路径的预览。用户确认后一次应用，保留原 `lecture_id`。
+- 多篇跨讲义去重合并时，先读完旧讲义并给全科整理方案，获确认后再用 `save_lecture_note` 整合内容，并用 `delete_lectures(dry_run=true)` 预演移入 `vault/.trash/`、双链重定向及 `user_notes` 检查，获最终确认后落盘。
 - 多 P 批量拉取前明确征求用户确认，给出「滚动 1–3 P」和「限速可续跑的指定范围」两个选项。外部 Cookie 只由用户在本地终端配置。
 - 新资料先 `health_check` 与关键词检索，再用候选科目掌握报告检查范围，必要时抽读讲义。小补充并入原科，完整课程可独立建科并建立科目关系。归属需由用户确认。
 
@@ -44,7 +45,7 @@ description: Evidence-based learning coach backed by learning-core MCP. Use for 
 | 查进度、故障或数据质量 | `get_mastery_report`、`health_check` 或 `audit_knowledge_base` |
 | 打开可视化工作台 | 仅 Antigravity 可调用 `open_learning_studio`，参数见 [MCP 契约](references/mcp-contracts.md) |
 
-## 模型可用工具（Antigravity 19 / Headless 18）
+## 模型可用工具（Antigravity 20 / Headless 19）
 
 | 工具 | 用途 |
 |---|---|
@@ -62,6 +63,7 @@ description: Evidence-based learning coach backed by learning-core MCP. Use for 
 | `get_lecture_note` | 获取讲义目录或纯文本文档（含手写区 `user_notes` 与 `??` 困惑标记 `confusion_markers`） |
 | `save_lecture_note` | 增量写正文、折叠追问、相关讲义和附件 |
 | `rename_lectures` | 预演或批量更新讲义标题和文件名 |
+| `delete_lectures` | 预演或将已合并/冗余讲义移入 `vault/.trash/` 并重定向全库双链 |
 | `save_learning_artifact` | 归档离线演示或配图，可挂入讲义 |
 | `save_source_material` | 归档并索引 PDF、文本、字幕与逐字稿 |
 | `search_sources` | 查摘录、页码、时间戳和 B 站/YouTube 跳转链接 |

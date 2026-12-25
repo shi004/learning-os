@@ -30,6 +30,10 @@ function fixture() {
     ["a", "01A 地址", ["b", "applied"]], ["applied", "01A1 地址应用", []],
     ["second", "02 路由", []], ["topic", "专题 01 对比", ["base", "second"]],
   ].map(([lecture_id, title, related_lecture_ids]) => ({ lecture_id, title, related_lecture_ids, subject_id: "net", subject_name: "网络" }));
+  lectures.push(
+    { lecture_id: "app-02", title: "02 HTTP 客户端", related_lecture_ids: [], subject_id: "app", subject_name: "应用" },
+    { lecture_id: "app-01", title: "01 套接字基础", related_lecture_ids: [], subject_id: "app", subject_name: "应用" },
+  );
   const maskExamples = [
     "==**转发判定：** 依据 MAC 表转发==",
     "- 第一行内容  \n  **下一行题干：** **下一行答案**",
@@ -113,9 +117,31 @@ function fixture() {
     step_mode: { bad: null },
   };
   const sources = ["missing", "error", "present"].map((name) => ({
-    source_id: name, subject_id: "net", title: name, source_type: "pdf", page_count: 1, file_uri: `file:///fixture/${name}.pdf`,
+    source_id: name, subject_id: "net", title: name, source_type: "pdf",
+    source_url: name === "present" ? "https://example.org/source-guide" : "",
+    page_count: 1, file_uri: `file:///fixture/${name}.pdf`,
   }));
+  const roadmaps = [
+    {
+      subject_id: "net",
+      subject_name: "网络",
+      title: "网络课程路线与必读清单",
+      vault_relative_path: "Projects/网络/01_资料索引/00_路线与必读清单.md",
+      file_uri: "file:///fixture/roadmap-net.md",
+      content: [
+        "# 网络课程路线与必读清单",
+        "",
+        "- **官方主页**：[Course Website](https://example.org/course/net)",
+        "- **视频合集**：**[YouTube Playlist](https://www.youtube.com/playlist?list=PLTEST123)**",
+        "- 自动链接：<https://example.org/rfc>",
+        "- 危险协议拦截：[点不动](javascript:alert(1))",
+        "- 离线不渲染外链图片：![示意配图](https://example.org/pic.png)",
+      ].join("\n"),
+      truncated: false,
+    },
+  ];
   const fileRequests = [];
+  const openedLinks = [];
   const messages = [];
   let unsupported = false;
   let rejectLecture = false;
@@ -133,7 +159,7 @@ function fixture() {
       summary: "可靠传输协议",
       card: {
         card_id: "tcp-mcq", card_type: "mcq", prompt: "TCP 依靠什么保证可靠性？",
-        options: [{ option_id: "ack", text: "确认与重传" }, { option_id: "udp", text: "无连接广播" }],
+        options: [{ option_id: "ack", text: "确认与重传（见 [RFC](https://example.org/rfc9293)）" }, { option_id: "udp", text: "无连接广播" }],
       },
     },
     {
@@ -165,6 +191,7 @@ function fixture() {
   };
   const buildState = (subject_id, view) => ({
     active_subject_id: subject_id, view, subjects, sources,
+    roadmaps: roadmaps.filter((item) => !subject_id || subject_id === item.subject_id),
     queue: !subject_id || subject_id === "net" ? queueItems : [],
     lectures: lectures.filter((lecture) => !subject_id || subject_id === lecture.subject_id),
     dag: dag(subject_id), subject_graph,
@@ -181,7 +208,7 @@ function fixture() {
     const fail = (code, message) => send({ id, error: { code, message } });
     if (method === "ui/initialize") reply({
       protocolVersion: params.protocolVersion, hostInfo: { name: "Studio regression host", version: "1" },
-      hostCapabilities: { serverTools: {}, ...(chatEnabled ? { message: { text: {} } } : {}) },
+      hostCapabilities: { serverTools: {}, openLinks: {}, ...(chatEnabled ? { message: { text: {} } } : {}) },
       hostContext: { theme: "light" },
     });
     if (method === "ui/notifications/initialized") {
@@ -241,6 +268,10 @@ function fixture() {
       messages.push(params?.content?.[0]?.text ?? "");
       reply({});
     }
+    if (method === "ui/open-link") {
+      openedLinks.push(params?.url ?? "");
+      reply({});
+    }
     if (method === "com.google.antigravity/toggle-aux-pane") {
       fileRequests.push(params.uri);
       if (unsupported) fail(-32601, "Method not found");
@@ -250,7 +281,7 @@ function fixture() {
     }
   });
   window.fixture = {
-    get session() { return session; }, get drillCount() { return drillCount; }, fileRequests, messages,
+    get session() { return session; }, get drillCount() { return drillCount; }, fileRequests, openedLinks, messages,
     changeContent() { first = "**新增遮罩**\n\n" + maskExamples; },
     editQuoteParagraph() { lectureQuoteBody = "完全重写后的新段落，旧引文已不存在。"; },
     disableFilePane() { unsupported = true; },
@@ -492,16 +523,16 @@ async function regressions(browser, base) {
   await wait("batch send dispatches remaining drafts and clears dock", "fixture.messages.length === 2 && fixture.messages[1].includes('追问 1') && fixture.messages[1].includes('保留我的草稿') && fixture.messages[1].includes('追问 2') && fixture.messages[1].includes('第二条独立疑问') && fixture.session.quote_drafts?.length === 0", true);
 
   await click(".lecture-sources summary");
-  await click(".lecture-source-file:nth-of-type(1)");
+  await click(".lecture-source-row:nth-of-type(1) .lecture-source-file");
   await wait("individual missing file error", "document.querySelector('.lecture-file-error')?.textContent.includes('File not found')");
-  await click(".lecture-source-file:nth-of-type(2)");
+  await click(".lecture-source-row:nth-of-type(2) .lecture-source-file");
   await wait("individual transport error", "[...document.querySelectorAll('.lecture-file-error')].some(e => e.textContent.includes('File permission error'))");
   assert(await evaluate("[...document.querySelectorAll('.lecture-source-file')].every(e => !e.disabled)"));
-  await click(".lecture-source-file:nth-of-type(3)");
+  await click(".lecture-source-row:nth-of-type(3) .lecture-source-file");
   await wait("successful open after previous failures", "fixture.fileRequests.at(-1).endsWith('present.pdf')", true);
   await wait("file drawer idle", "[...document.querySelectorAll('.lecture-source-file')].every(e => !e.disabled)");
   await evaluate("fixture.disableFilePane()", true);
-  await click(".lecture-source-file:nth-of-type(3)");
+  await click(".lecture-source-row:nth-of-type(3) .lecture-source-file");
   await wait("unsupported method disables file pane", "[...document.querySelectorAll('.lecture-source-file')].every(e => e.disabled) && !document.querySelector('.status-bar').textContent.includes('正在打开')");
 
   // Side-pane hide/reopen scroll memory: kept-alive display:none AND fresh default_launch remount.
@@ -670,6 +701,7 @@ async function regressions(browser, base) {
   // Q-07 + F-11: Today view MCQ submit + open-ended tutor handoff (includes JOL + locks self-score)
   await openView("今日刷卡");
   await wait("today queue loaded", "document.querySelectorAll('.queue-card').length === 2");
+  assert.equal(await evaluate("document.querySelectorAll('.option-btn a').length"), 0);
   await click(".option-btn");
   await wait("mcq feedback shown", "document.querySelector('.result-card')");
   await evaluate("document.querySelectorAll('.queue-card')[1].click()");
@@ -699,6 +731,44 @@ async function regressions(browser, base) {
   await evaluate("fixture.setStaleSavedSubject('deleted-subject'); fixture.reopenDefault()", true);
   await wait("stale subject fell back to global scope cleanly",
     "document.querySelector('.subject-select:not(:disabled)') && document.querySelector('.subject-select').value === ''");
+
+  // --- New regressions: All-courses collapsible grouping, clickable external links, roadmaps drawer, dual buttons ---
+  await openView("课程讲义");
+  await wait("all-courses grouped lectures rendered in dropdown order",
+    "Array.from(document.querySelectorAll('.lecture-subject-group')).map(el => el.dataset.subjectId).join(',') === 'net,app'");
+  assert.deepEqual(
+    await evaluate("Array.from(document.querySelectorAll('.lecture-subject-group[data-subject-id=app] .lecture-list-card strong')).map(el => el.textContent)"),
+    ["01 套接字基础", "02 HTTP 客户端"],
+  );
+  // Collapsing a subject group persists across re-renders
+  await evaluate("document.querySelector('.lecture-subject-group[data-subject-id=app] summary').click()");
+  await wait("app group collapsed", "document.querySelector('.lecture-subject-group[data-subject-id=app]')?.open === false");
+  await click(".lecture-subject-group[data-subject-id=net] .lecture-list-card");
+  await wait("net lecture selected with dual buttons",
+    "document.querySelector('.lecture-renumber') && document.querySelector('.lecture-merge')");
+  assert.equal(await evaluate("document.querySelector('.lecture-subject-group[data-subject-id=app]')?.open"), false);
+  await click(".lecture-merge");
+  await wait("merge prompt sent to chat", "fixture.messages.at(-1)?.includes('delete_lectures')", true);
+
+  // Reference library drawer: roadmap opens in main reader with clickable http(s) links and javascript: blocked
+  await menu(".subject-select", "net");
+  await wait("single subject net lectures rendered", "!document.querySelector('.lecture-subject-group') && document.querySelector('.lecture-sources summary')");
+  await evaluate("const d = document.querySelector('.lecture-sources'); if (!d.open) d.querySelector('summary').click();");
+  await wait("roadmap item visible in reference library", "document.querySelector('.lecture-roadmap-btn') && document.querySelector('.lecture-source-ext')");
+  await click(".lecture-source-ext");
+  await wait("source external URL opened via ui/open-link", "fixture.openedLinks.includes('https://example.org/source-guide')", true);
+  await click(".lecture-roadmap-btn");
+  await wait("roadmap rendered in main reader", "document.querySelector('.lecture-roadmap-article') && document.querySelectorAll('.lecture-roadmap-article a.md-link').length === 3");
+  assert.equal(await evaluate("document.querySelectorAll('.lecture-roadmap-article a[href^=\"javascript:\"]').length"), 0);
+  assert.equal(await evaluate("document.querySelectorAll('.lecture-roadmap-article img').length"), 0);
+  assert(await evaluate("document.querySelector('.lecture-roadmap-article').textContent.includes('示意配图') && !document.querySelector('.lecture-roadmap-article').textContent.includes('!示意配图')"));
+  await evaluate("document.querySelector('.lecture-roadmap-article a.md-link').click()");
+  await wait("roadmap markdown link opened via ui/open-link", "fixture.openedLinks.includes('https://example.org/course/net')", true);
+  // Switching away to another view and returning clears roadmapSubjectId so lecture reader is visible
+  await openView("今日刷卡");
+  await wait("switched to today view", "document.querySelector('.queue-card')");
+  await openView("课程讲义");
+  await wait("returning to lectures clears roadmap view", "document.querySelector('.lecture-article') && !document.querySelector('.lecture-roadmap-article')");
 
   // Q-07: Strict offline + same-origin network whitelist (zero 404s or external URLs)
   const allowedUrls = new Set([base, `${base}studio`, `${base}favicon.ico`]);

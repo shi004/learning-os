@@ -296,6 +296,22 @@ def rename_lectures(subject_id: str, updates: list[LectureRenameInput], dry_run:
         return lectures.rename_lectures(conn, subject_id, updates, dry_run=dry_run)
 
 
+def delete_lectures(
+    subject_id: str, lecture_ids: list[str], redirect_to: dict[str, str] | None = None,
+    dry_run: bool = True, allow_user_notes: bool = False,
+) -> dict:
+    """Preview or move obsolete/merged lectures into vault/.trash/ with wikilink redirects and user_notes guard.
+
+    Defaults to dry_run=True. Always run dry_run=True first, confirm with the user (especially when
+    blocked_user_notes is non-empty), and only then call dry_run=False. Physical files in 06_附件/ are preserved.
+    """
+    with db.connection(write=not dry_run, read_only=dry_run) as conn:
+        return lectures.delete_lectures(
+            conn, subject_id, lecture_ids, redirect_to=redirect_to,
+            dry_run=dry_run, allow_user_notes=allow_user_notes,
+        )
+
+
 def save_learning_artifact(
     subject_id: str, artifact_type: Literal["demo_html", "image_copy"], filename: str,
     content_text: str | None = None, source_path: str | None = None, title: str = "",
@@ -446,7 +462,7 @@ def build_server() -> FastMCP:
         health_check, upsert_curriculum_dag, search_knowledge, plan_diagnostic_probe, upsert_cards,
         record_attempt, resolve_misconception, audit_knowledge_base, get_interleaved_queue,
         backtrack_prerequisites, sync_obsidian_vault, get_lecture_note, save_lecture_note, rename_lectures,
-        save_learning_artifact, save_source_material, search_sources, get_mastery_report,
+        delete_lectures, save_learning_artifact, save_source_material, search_sources, get_mastery_report,
     ):
         register(tool)
     if profile == "antigravity":

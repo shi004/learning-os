@@ -41,3 +41,52 @@ export function sendChatMessage(message: string, successText = "已发送到对�
     setStatus(successText, "success");
   }, "正在发送到对话…");
 }
+
+export function safeExternalUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.href;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function openExternalLink(rawUrl: string) {
+  const url = safeExternalUrl(rawUrl);
+  if (!url) {
+    setStatus("已拦截不安全的链接协议。", "error");
+    return;
+  }
+  const copyFallback = async (reason?: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setStatus((reason ? reason + "，" : "") + "已复制链接到剪贴板：" + url, "info");
+        return;
+      }
+    } catch {
+      // Clipboard may be unavailable inside restricted sandboxes.
+    }
+    setStatus((reason ? reason + "，请手动打开：" : "请手动打开链接：") + url, "info");
+  };
+  if (!runtime.connected) {
+    await copyFallback("尚未连接宿主");
+    return;
+  }
+  const caps = app.getHostCapabilities();
+  if (caps && !caps.openLinks) {
+    await copyFallback("当前宿主不支持直接打开外部链接");
+    return;
+  }
+  try {
+    const result = await app.openLink({ url });
+    if (result?.isError) {
+      await copyFallback("宿主未允许打开该外链");
+    }
+  } catch {
+    await copyFallback("无法直接唤起浏览器");
+  }
+}

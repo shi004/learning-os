@@ -118,7 +118,92 @@ function findDelimClose(text: string, openIndex: number, delim: string): number 
   return -1;
 }
 
-export function appendInline(parent: Node, text: string, literalUnderscores = false): void {
+export function safeExternalHttpUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.href;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function parseMarkdownLink(text: string, start: number): { label: string; url: string; end: number } | null {
+  if (text[start] !== "[" || text[start + 1] === "[") return null;
+  let i = start + 1;
+  let brackets = 1;
+  while (i < text.length && brackets > 0) {
+    const c = text[i];
+    if (c === "\\") {
+      i += 2;
+      continue;
+    }
+    if (c === "`") {
+      const code = findCodeClose(text, i);
+      if (code) {
+        i = code.end;
+        continue;
+      }
+    }
+    if (c === "[") brackets += 1;
+    else if (c === "]") brackets -= 1;
+    i += 1;
+  }
+  if (brackets !== 0 || text[i] !== "(") return null;
+  const label = text.slice(start + 1, i - 1);
+  let j = i + 1;
+  while (j < text.length && (text[j] === " " || text[j] === "\t")) j += 1;
+  if (j >= text.length) return null;
+  let rawUrl = "";
+  if (text[j] === "<") {
+    const closeAngle = text.indexOf(">", j + 1);
+    if (closeAngle === -1 || /[\r\n]/.test(text.slice(j + 1, closeAngle))) return null;
+    rawUrl = text.slice(j + 1, closeAngle).trim();
+    j = closeAngle + 1;
+  } else {
+    const urlStart = j;
+    let parens = 0;
+    while (j < text.length) {
+      const c = text[j];
+      if (c === "\\") {
+        j += 2;
+        continue;
+      }
+      if (c === "(") {
+        parens += 1;
+        j += 1;
+        continue;
+      }
+      if (c === ")") {
+        if (parens === 0) break;
+        parens -= 1;
+        j += 1;
+        continue;
+      }
+      if (/\s/.test(c)) break;
+      j += 1;
+    }
+    rawUrl = text.slice(urlStart, j);
+  }
+  if (!rawUrl) return null;
+  while (j < text.length && (text[j] === " " || text[j] === "\t")) j += 1;
+  if (text[j] === '"' || text[j] === "'") {
+    const quote = text[j++];
+    while (j < text.length && text[j] !== quote) {
+      if (text[j] === "\\") j += 2;
+      else j += 1;
+    }
+    if (text[j] !== quote) return null;
+    j += 1;
+    while (j < text.length && (text[j] === " " || text[j] === "\t")) j += 1;
+  }
+  if (text[j] !== ")") return null;
+  return { label, url: rawUrl, end: j + 1 };
+}
+
+export function appendInline(parent: Node, text: string, literalUnderscores = false, insideLink = false): void {
   let i = 0;
   let buf = "";
   const flush = () => {
@@ -170,6 +255,61 @@ export function appendInline(parent: Node, text: string, literalUnderscores = fa
       }
     }
 
+    // Markdown image ![alt](url) — keep strictly offline, render alt text safely without creating a link
+    if (ch === "!" && text[i + 1] === "[") {
+      const image = parseMarkdownLink(text, i + 1);
+      if (image) {
+        flush();
+        if (image.label) appendInline(parent, image.label, literalUnderscores, true);
+        i = image.end;
+        continue;
+      }
+    }
+
+    // Markdown link [label](url) — strictly allow http/https external links only
+    if (!insideLink && ch === "[") {
+      const link = parseMarkdownLink(text, i);
+      if (link) {
+        flush();
+        const safeUrl = safeExternalHttpUrl(link.url);
+        if (safeUrl) {
+          const anchor = document.createElement("a");
+          anchor.className = "md-link";
+          anchor.href = safeUrl;
+          anchor.dataset.externalUrl = safeUrl;
+          anchor.rel = "noopener noreferrer";
+          anchor.title = safeUrl;
+          appendInline(anchor, link.label, literalUnderscores, true);
+          parent.appendChild(anchor);
+        } else {
+          appendInline(parent, link.label, literalUnderscores, true);
+        }
+        i = link.end;
+        continue;
+      }
+    }
+
+    // Autolink <https://...> or <http://...>
+    if (!insideLink && ch === "<") {
+      const match = text.slice(i).match(/^<(https?:\/\/[^\s<>]+)>/i);
+      if (match) {
+        const safeUrl = safeExternalHttpUrl(match[1]);
+        if (safeUrl) {
+          flush();
+          const anchor = document.createElement("a");
+          anchor.className = "md-link";
+          anchor.href = safeUrl;
+          anchor.dataset.externalUrl = safeUrl;
+          anchor.rel = "noopener noreferrer";
+          anchor.title = safeUrl;
+          anchor.textContent = match[1];
+          parent.appendChild(anchor);
+          i += match[0].length;
+          continue;
+        }
+      }
+    }
+
     // Inline display math $$...$$ inside a single line
     if (ch === "$" && text[i + 1] === "$") {
       const close = text.indexOf("$$", i + 2);
@@ -199,7 +339,7 @@ export function appendInline(parent: Node, text: string, literalUnderscores = fa
       if (close !== -1) {
         flush();
         const strong = makeEl("strong");
-        appendInline(strong, text.slice(i + 2, close), literalUnderscores);
+        appendInline(strong, text.slice(i + 2, close), literalUnderscores, insideLink);
         parent.appendChild(strong);
         i = close + 2;
         continue;
@@ -212,7 +352,7 @@ export function appendInline(parent: Node, text: string, literalUnderscores = fa
       if (close !== -1) {
         flush();
         const mark = makeEl("mark", undefined, "md-mark");
-        appendInline(mark, text.slice(i + 2, close), literalUnderscores);
+        appendInline(mark, text.slice(i + 2, close), literalUnderscores, insideLink);
         parent.appendChild(mark);
         i = close + 2;
         continue;
@@ -225,7 +365,7 @@ export function appendInline(parent: Node, text: string, literalUnderscores = fa
       if (close !== -1) {
         flush();
         const del = makeEl("del");
-        appendInline(del, text.slice(i + 2, close), literalUnderscores);
+        appendInline(del, text.slice(i + 2, close), literalUnderscores, insideLink);
         parent.appendChild(del);
         i = close + 2;
         continue;
@@ -238,7 +378,7 @@ export function appendInline(parent: Node, text: string, literalUnderscores = fa
       if (close !== -1) {
         flush();
         const em = makeEl("em");
-        appendInline(em, text.slice(i + 1, close), literalUnderscores);
+        appendInline(em, text.slice(i + 1, close), literalUnderscores, insideLink);
         parent.appendChild(em);
         i = close + 1;
         continue;
@@ -251,9 +391,9 @@ export function appendInline(parent: Node, text: string, literalUnderscores = fa
   flush();
 }
 
-export function renderInlineMarkdown(text: string, literalUnderscores = false): DocumentFragment {
+export function renderInlineMarkdown(text: string, literalUnderscores = false, allowLinks = true): DocumentFragment {
   const fragment = document.createDocumentFragment();
-  appendInline(fragment, text, literalUnderscores);
+  appendInline(fragment, text, literalUnderscores, !allowLinks);
   return fragment;
 }
 

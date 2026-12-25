@@ -28,13 +28,13 @@ Empirical studies show that unconstrained AI tutors can raise practice scores wh
 - **Pedagogy lives in modular Skills (`learning-coach`)**: Socratic inquiry, binary-search diagnostic probing, 4-step fading worked examples, Feynman teach-back, and an opt-in non-blocking coding companion.
 - **Deterministic cognitive state lives in a compact Python MCP server (`learning-core`)**: FSRS-6 scheduling, prerequisite DAG backtracking, 0-token misconception triage, 3-round stuck fuse, 12-hour independent retest gating, and 0-token knowledge-base auditing—without burning LLM tokens on bookkeeping.
 - **Human-readable notes live in Obsidian**: Course lectures, concept notes, two-column mistake logs, and `.canvas` maps stay transparent Markdown/JSON files you own forever.
-- **Interactive UI is optional and 100% offline**: `Learning Studio` compiles into a single self-contained HTML MCP App (zero external requests) for MCP-Apps-capable hosts, while `headless` mode exposes only the 18 core tools for terminal/CLI workflows or whenever you want a leaner tool surface.
+- **Interactive UI is optional and 100% offline**: `Learning Studio` compiles into a single self-contained HTML MCP App (zero external requests) for MCP-Apps-capable hosts, while `headless` mode exposes only the 19 core tools for terminal/CLI workflows or whenever you want a leaner tool surface.
 
 ```mermaid
 flowchart LR
     Host["MCP Host (Antigravity / DeepSeek Harness / Claude Code / Codex / Claude Desktop)"]
     Skill["learning-coach Skill (SKILL.md + references/)"]
-    MCP["learning-core MCP (25 tools default / 18 headless)"]
+    MCP["learning-core MCP (26 tools default / 19 headless)"]
     Studio["Learning Studio (Offline Single-File HTML)"]
     DB[("SQLite v4 + FTS5 trigram")]
     Vault[("Obsidian Vault (Markdown + .canvas)")]
@@ -76,7 +76,7 @@ Learning Studio runs completely offline inside MCP-App-capable hosts (precompile
 - **FSRS-6 Scheduling & Truth Hygiene**: Dynamic scaffolding selection (`worked → faded → variant → mixed`), LRU rotation of recently attempted cards, `review_log_json` persistence, `is_simulated` separation so demonstrations never pollute real mastery, heavy-hint lapse handling (`hint_tier_used >= 2`), JOL confidence calibration, 3-round stuck fuse, and a minimum 12-hour independent retest gate before mastery unlock.
 - **SQLite + FTS5 Trigram Search**: Automatic idempotent schema management, exact-ID-first knowledge lookup, and full-text trigram search across concepts, cards, lecture headings/bodies/Q&A, and source materials (works reliably for short CJK and English queries without fragile free-text deck names).
 - **Cross-Subject Misconceptions & 0-Token Linting**: `audit_knowledge_base` inspects uncovered concepts, repeated lapses, unreviewed cards, resolvable misconceptions, broken lecture attachments, and stale sync paths. Verified fixes close via `resolve_misconception` and automatically reopen on real recurrence.
-- **Lossless Obsidian Sync & Course Lectures**: Syncs dashboards, active-first misconception ledgers, concept notes (preserving user text outside auto-block markers), two-column mistake logs, and `.canvas` graphs (preserving user-drawn nodes, edges, and labels). Supports SHA-256 incremental lecture indexing, attachments, and journaled batch renumbering (`rename_lectures` with `dry_run=True` preview).
+- **Lossless Obsidian Sync & Course Lectures**: Syncs dashboards, active-first misconception ledgers, concept notes (preserving user text outside auto-block markers), two-column mistake logs, and `.canvas` graphs (preserving user-drawn nodes, edges, and labels). Supports SHA-256 incremental lecture indexing, attachments, journaled batch renumbering (`rename_lectures`), safe multi-lecture consolidation & trash removal (`delete_lectures` to `vault/.trash/` with `dry_run=True`, `user_notes` guard, and `redirect_to` wikilink rewriting), and in-Studio roadmap & clickable external link reading.
 - **Multi-Format Source & Course Transcript Ingestion**: Ingests PDF, Markdown, TXT, `.srt`, `.vtt` (with adjacent-overlap deduplication for rolling YouTube auto-captions), Bilibili subtitle JSON, Feishu/Tingwu exports, and Bilibili/YouTube transcripts & comments with `data_trust: "untrusted_excerpt"` tagging and canonical timestamp jump URLs (`?p=X&t=SEC` / `&t=SECs`).
 - **Modular `learning-coach` Skill**: Compact router (`SKILL.md`) with on-demand reference guides for curriculum decomposition, Socratic training loops (with post-settlement adaptive model answers for non-MCQ questions), 6-dimension question QA, lecture workflows, Bilibili & YouTube long-course pacing, Obsidian schema, and an opt-in non-blocking coding sidecar.
 
@@ -122,8 +122,8 @@ Copy and adapt [mcp-server/configs/learning-core.mcp.example.json](mcp-server/co
 ```
 
 > **Host profiles**:
-> - `antigravity` *(default)*: Exposes **25 tools** (**19 model-visible** + **6 panel-only** for Learning Studio) and the offline Studio HTML MCP App resource (`ui://`). Use this on hosts that render MCP Apps (such as Antigravity or other MCP-Apps-capable clients).
-> - `headless`: Exposes **18 model-visible tools** (omits Studio tools and HTML resource) for CLI-first workflows, hosts without MCP App rendering, or whenever you want a leaner tool surface.
+> - `antigravity` *(default)*: Exposes **26 tools** (**20 model-visible** + **6 panel-only** for Learning Studio) and the offline Studio HTML MCP App resource (`ui://`). Use this on hosts that render MCP Apps (such as Antigravity or other MCP-Apps-capable clients).
+> - `headless`: Exposes **19 model-visible tools** (omits Studio tools and HTML resource) for CLI-first workflows, hosts without MCP App rendering, or whenever you want a leaner tool surface.
 
 ### 4. Enable the `learning-coach` Skill & Open Vault
 1. Copy or symlink [mcp-server/skills/learning-coach/](mcp-server/skills/learning-coach/) into your host's skills directory (e.g., `~/.gemini/config/skills/learning-coach`, `~/.dsh/skills/learning-coach`, `~/.claude/skills/learning-coach`, or `~/.codex/skills/learning-coach`).
@@ -135,7 +135,7 @@ Copy and adapt [mcp-server/configs/learning-core.mcp.example.json](mcp-server/co
 | --- | --- |
 | `LEARNING_DB_PATH` | SQLite database path (default: `~/LearningOS/data/state.db`) |
 | `LEARNING_VAULT_PATH` | Obsidian Vault path (default: `~/LearningOS/vault`) |
-| `LEARNING_HOST_PROFILE` | `antigravity` (default, 25 tools) or `headless` (18 tools, no Studio UI) |
+| `LEARNING_HOST_PROFILE` | `antigravity` (default, 26 tools) or `headless` (19 tools, no Studio UI) |
 | `LEARNING_DISABLED_TOOLS` | Comma-separated tool names or globs, e.g. `studio_*,open_learning_studio` |
 | `LEARNING_READ_ONLY` | `1`, `true`, or `yes` enables read-only mode (initialize/migrate DB with writable mode first) |
 | `LEARNING_STUDIO_HTML` | Optional override path to a custom local `studio.html` (reloads on file change) |

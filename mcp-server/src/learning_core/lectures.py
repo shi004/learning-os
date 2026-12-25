@@ -1270,6 +1270,430 @@ def rename_lectures(conn, subject_id: str, updates: list[dict], *, dry_run: bool
     }
 
 
+USER_NOTES_PREVIEW_LIMIT = 4000
+
+
+def _update_related_ids_frontmatter(original, related_ids, timestamp):
+    raw = original.decode("utf-8")
+    bom = "\ufeff" if raw.startswith("\ufeff") else ""
+    raw = raw.removeprefix(bom) if bom else raw
+    header = FRONTMATTER.match(raw)
+    opening, yaml_source, closing = header.groups()
+    eol = "\r\n" if opening.endswith("\r\n") else "\n"
+    metadata = _merge_yaml(yaml_source, {"related_lecture_ids": list(related_ids), "updated_at": timestamp}, eol)
+    return (bom + opening + metadata + closing + raw[header.end():]).encode("utf-8")
+
+
+def _trash_target(root, source_relative, now, reserved):
+    base = PurePosixPath(".trash") / source_relative.name
+    candidate = base
+    _vault_target(root, candidate)
+    if _vault_target(root, candidate).exists() or candidate.as_posix().casefold() in reserved:
+        stamp = now.strftime("%Y%m%dT%H%M%SZ")
+        stem, suffix = source_relative.stem, source_relative.suffix
+        counter = 1
+        while True:
+            tag = stamp if counter == 1 else f"{stamp}_{counter}"
+            candidate = PurePosixPath(".trash") / f"{stem}_{tag}{suffix}"
+            if not _vault_target(root, candidate).exists() and candidate.as_posix().casefold() not in reserved:
+                break
+            counter += 1
+        _vault_target(root, candidate)
+    reserved.add(candidate.as_posix().casefold())
+    return candidate
+
+
+def _delete_canvas(root, relative, deleted_ids, deleted_paths, redirect_targets, warnings, *, primary=True):
+    try:
+        path = _vault_target(root, relative)
+        original = path.read_bytes()
+        canvas = _load_canvas(original)
+        nodes = canvas.get("nodes", [])
+        edges = canvas.get("edges", [])
+        if not isinstance(nodes, list) or any(not isinstance(node, dict) for node in nodes):
+            raise ValueError("Canvas nodes must be a list of objects")
+        if not isinstance(edges, list) or any(not isinstance(edge, dict) for edge in edges):
+            raise ValueError("Canvas edges must be a list of objects")
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, RecursionError) as exc:
+        warnings.append({"path": relative.as_posix(), "message": f"Canvas skipped: {exc}"})
+        return None
+
+    managed_delete_ids = {f"lc:lecture:{lid}" for lid in deleted_ids} if primary else set()
+    redirect_by_path = {
+        deleted_paths[lid].as_posix().casefold(): target.as_posix()
+        for lid, target in redirect_targets.items()
+    }
+    removed_node_ids = set()
+    new_nodes = []
+    changed = False
+    for node in nodes:
+        node_id = node.get("id")
+        if isinstance(node_id, str) and node_id in managed_delete_ids:
+            removed_node_ids.add(node_id)
+            changed = True
+            continue
+        file = node.get("file")
+        if node.get("type") == "file" and isinstance(file, str):
+            replacement = redirect_by_path.get(file.casefold())
+            if replacement is not None and file != replacement:
+                node["file"] = replacement
+                changed = True
+        new_nodes.append(node)
+    if removed_node_ids:
+        new_edges = [
+            edge for edge in edges
+            if edge.get("fromNode") not in removed_node_ids and edge.get("toNode") not in removed_node_ids
+        ]
+        if len(new_edges) != len(edges):
+            changed = True
+        canvas["edges"] = new_edges
+    if changed:
+        canvas["nodes"] = new_nodes
+        try:
+            return path, _canvas_bytes(canvas), original
+        except (ValueError, RecursionError) as exc:
+            warnings.append({"path": relative.as_posix(), "message": f"Canvas skipped: {exc}"})
+    return None
+
+
+def _find_dangling_backlinks(content, full_paths, bare_stems):
+    if b"[[" not in content or (not full_paths and not bare_stems):
+        return set()
+    hits = set()
+    html_code = []
+
+    def inspect(match):
+        if element := match["html"]:
+            element = element.casefold()
+            if match["closing"]:
+                if html_code and html_code[-1] == element:
+                    html_code.pop()
+            elif not match[0].endswith("/>"):
+                html_code.append(element)
+            return match[0]
+        target = match["target"]
+        if target is None or html_code:
+            return match[0]
+        extension = target[-3:] if target.casefold().endswith(".md") else ""
+        stem = target[:-3] if extension else target
+        lookup = full_paths if "/" in stem else bare_stems
+        if lid := lookup.get(stem.casefold()):
+            hits.add(lid)
+        elif extension and (lid := lookup.get(target.casefold())):
+            hits.add(lid)
+        return match[0]
+
+    lines = content.decode("utf-8", errors="surrogateescape").splitlines(keepends=True)
+    fence, quote_depth, list_indent = None, 0, 0
+    for line in lines:
+        depth, text = _quote_content(line.removeprefix("\ufeff"))
+        if html_code:
+            WIKILINK.sub(inspect, line)
+            continue
+        text = text.expandtabs(4)
+        indent = len(text) - len(text.lstrip(" "))
+        if fence and (depth < quote_depth or (depth == quote_depth and indent < list_indent and text.strip())):
+            fence = None
+        if fence:
+            if depth == quote_depth and indent >= list_indent:
+                fence = _fence_step(fence, text[list_indent:])
+            continue
+        if depth != quote_depth or (text.strip() and indent < list_indent):
+            list_indent = 0
+        quote_depth = depth
+        nested = text[list_indent:]
+        if item := LIST_ITEM.match(nested):
+            list_indent += item.end()
+            nested = nested[item.end():]
+        if nested.startswith("    "):
+            continue
+        fence = _fence_step(None, nested)
+        if not fence:
+            WIKILINK.sub(inspect, line)
+    return hits
+
+
+def delete_lectures(
+    conn, subject_id: str, lecture_ids: list[str], *, redirect_to: dict[str, str] | None = None,
+    dry_run: bool = True, allow_user_notes: bool = False, now=None,
+) -> dict:
+    """Safely move lectures to vault/.trash/ with dry-run preview, user_notes guard, and wikilink redirects."""
+    if not dry_run:
+        require_writable(conn)
+    subjects = _subjects(conn, subject_id)
+    if not lecture_ids:
+        raise ValueError("Lecture deletion requires at least one lecture_id")
+    ordered_ids: list[str] = []
+    seen_ids: set[str] = set()
+    for raw_id in lecture_ids:
+        lid = _id(raw_id)
+        if lid in seen_ids:
+            raise ValueError(f"Duplicate lecture_id {lid!r} in lecture_ids")
+        seen_ids.add(lid)
+        ordered_ids.append(lid)
+
+    now = utc_now(now)
+    root, tracked = _vault_root(), _tracked_paths(conn)
+    maps = _project_maps(subjects, tracked)
+    directory = maps[subject_id].parent / LECTURE_DIR
+    warnings = []
+    lecture_notes = list(_scan_lectures(
+        root, subjects, maps, warnings=warnings, strict_subject=subject_id, read_only=dry_run,
+    ))
+    existing = {note.summary["lecture_id"]: note for note in lecture_notes if note.summary["subject_id"] == subject_id}
+
+    delete_notes = {}
+    for lid in ordered_ids:
+        note = existing.get(lid)
+        if note is None:
+            raise ValueError(f"Unknown lecture_id {lid!r} for subject {subject_id!r}")
+        delete_notes[lid] = note
+
+    redirect_map: dict[str, str] = {}
+    for src_raw, dst_raw in (redirect_to or {}).items():
+        src_id = _id(src_raw)
+        dst_id = _id(dst_raw)
+        if src_id not in delete_notes:
+            raise ValueError(f"redirect_to key {src_id!r} must be included in lecture_ids")
+        if dst_id in delete_notes:
+            raise ValueError(f"redirect_to target {dst_id!r} cannot also be deleted")
+        if dst_id not in existing:
+            raise ValueError(f"Unknown redirect_to target lecture_id {dst_id!r} for subject {subject_id!r}")
+        redirect_map[src_id] = dst_id
+
+    blocked_user_notes = []
+    for lid in ordered_ids:
+        note = delete_notes[lid]
+        if note.user_notes_present:
+            blocked_user_notes.append({
+                "lecture_id": lid,
+                "title": note.summary["title"],
+                "vault_relative_path": note.summary["vault_relative_path"],
+                "user_notes": note.user_notes[:USER_NOTES_PREVIEW_LIMIT],
+                "truncated": len(note.user_notes) > USER_NOTES_PREVIEW_LIMIT,
+            })
+    if not dry_run and blocked_user_notes and not allow_user_notes:
+        flagged = ", ".join(item["lecture_id"] for item in blocked_user_notes)
+        raise ValueError(
+            f"Deletion blocked because lectures contain personal user_notes ({flagged}). "
+            "Review user_notes with dry_run=True and confirm with allow_user_notes=True to proceed."
+        )
+
+    deleted_paths = {lid: PurePosixPath(delete_notes[lid].summary["vault_relative_path"]) for lid in ordered_ids}
+    redirect_targets = {
+        src_id: PurePosixPath(existing[dst_id].summary["vault_relative_path"])
+        for src_id, dst_id in redirect_map.items()
+    }
+    reserved_trash: set[str] = set()
+    trash_paths = {lid: _trash_target(root, deleted_paths[lid], now, reserved_trash) for lid in ordered_ids}
+
+    canvas_rel = maps[subject_id].parent / "00_知识地图.canvas"
+    canvas_writes: list[tuple[PurePosixPath, tuple[Path, bytes, bytes]]] = []
+    if primary_canvas := _delete_canvas(
+        root, canvas_rel, seen_ids, deleted_paths, redirect_targets, warnings, primary=True,
+    ):
+        canvas_writes.append((canvas_rel, primary_canvas))
+    if redirect_targets:
+        for other_canvas_rel in _vault_files(root, ".canvas", include_resources=False):
+            if other_canvas_rel.as_posix().casefold() == canvas_rel.as_posix().casefold():
+                continue
+            if other_write := _delete_canvas(
+                root, other_canvas_rel, seen_ids, deleted_paths, redirect_targets, warnings, primary=False,
+            ):
+                canvas_writes.append((other_canvas_rel, other_write))
+    subject_canvas_by_path = {
+        (maps[row["subject_id"]].parent / "00_知识地图.canvas").as_posix().casefold(): row["subject_id"]
+        for row in subjects
+    }
+
+    concepts = {row["concept_id"]: row for row in conn.execute("SELECT * FROM concepts ORDER BY concept_id")}
+    affected = {key for note in delete_notes.values() for key in note.summary["concept_ids"]}
+    affected.update(key for dst_id in redirect_map.values() for key in existing[dst_id].summary["concept_ids"])
+    owners = {subject_id, *(concepts[key]["subject_id"] for key in affected if key in concepts)}
+    projects = [maps[owner].parent for owner in sorted(owners)]
+
+    transaction = nullcontext() if dry_run else lecture_rename_transaction(conn, root, directory)
+    with transaction as journal:
+        migrated = {}
+        if journal is None:
+            tracked, migrated = _preview_legacy_paths(root, projects, tracked)
+        else:
+            for project in projects:
+                warnings.extend({"path": project.as_posix(), "message": warning}
+                                for warning in _migrate_legacy_project_dirs(
+                                    conn, root, project, remap_canvas=False, move=journal.move,
+                                    remove_empty=journal.remove_empty,
+                                ))
+            tracked = _tracked_paths(conn)
+        paths = _concept_paths(concepts, maps, tracked)
+
+        deleted_rel_set = {rel.as_posix().casefold() for rel in deleted_paths.values()}
+        all_markdown = [migrated.get(relative, relative) for relative in _vault_files(root, ".md", include_resources=True)]
+        markdown = {
+            migrated.get(relative, relative): relative for relative in _vault_markdown(root)
+            if not IMMUTABLE_DIRS.intersection(part.casefold() for part in migrated.get(relative, relative).parts[:-1])
+            and migrated.get(relative, relative).as_posix().casefold() not in deleted_rel_set
+        }
+        original_counts = Counter(path.stem.casefold() for path in all_markdown)
+        final_counts = original_counts.copy()
+        for source in deleted_paths.values():
+            final_counts[source.stem.casefold()] -= 1
+
+        full_paths, bare_stems = {}, {}
+        for src_id, target in redirect_targets.items():
+            source = deleted_paths[src_id]
+            full_paths[source.with_suffix("").as_posix().casefold()] = target.with_suffix("").as_posix()
+            if original_counts[source.stem.casefold()] == 1:
+                bare_stems[source.stem.casefold()] = (
+                    target.stem if final_counts[target.stem.casefold()] == 1 else target.with_suffix("").as_posix()
+                )
+
+        changed_notes: dict[PurePosixPath, tuple[bytes, bytes]] = {}
+        if full_paths or bare_stems:
+            for relative, disk_path in markdown.items():
+                original = _vault_target(root, disk_path).read_bytes()
+                rewritten_bytes = _rewrite_lecture_wikilinks(original, full_paths, bare_stems)
+                if rewritten_bytes != original:
+                    changed_notes[relative] = (original, rewritten_bytes)
+
+        for lid, note in existing.items():
+            if lid in seen_ids:
+                continue
+            if any(ref in seen_ids for ref in note.declared_related_ids):
+                new_related = []
+                for ref in note.declared_related_ids:
+                    mapped = redirect_map.get(ref) if ref in seen_ids else ref
+                    if mapped and mapped != lid and mapped not in new_related:
+                        new_related.append(mapped)
+                relative = PurePosixPath(note.summary["vault_relative_path"])
+                original, current = changed_notes.get(relative, (note.original, note.original))
+                changed_notes[relative] = (
+                    original, _update_related_ids_frontmatter(current, new_related, now.isoformat()),
+                )
+
+        staged: dict[PurePosixPath, tuple[bytes | None, bytes]] = {}
+        fallback = {target: source for source, target in migrated.items()}
+
+        def stage(path, content, original):
+            relative = PurePosixPath(path.relative_to(root).as_posix())
+            first = staged[relative][0] if relative in staged else original
+            staged[relative] = (first, content)
+
+        def read(path):
+            relative = PurePosixPath(path.relative_to(root).as_posix())
+            if relative in staged:
+                return staged[relative][1]
+            return _vault_target(root, fallback.get(relative, relative)).read_bytes()
+
+        for relative, (original, content) in changed_notes.items():
+            stage(_vault_target(root, relative), content, original)
+
+        remaining_notes = []
+        by_owner = {row["subject_id"]: row for row in subjects}
+        for note in lecture_notes:
+            if note.summary["subject_id"] == subject_id and note.summary["lecture_id"] in seen_ids:
+                continue
+            relative = PurePosixPath(note.summary["vault_relative_path"])
+            if relative in staged:
+                owner = note.summary["subject_id"]
+                note = _read_note(staged[relative][1], relative, by_owner[owner], strict=owner == subject_id)
+                if note is None:
+                    raise ValueError(f"Updated lecture could not be read back: {relative}")
+            remaining_notes.append(note)
+        remaining_notes.sort(key=lambda note: (note.summary["subject_id"], _lecture_sort_key(note)))
+        refresh_related_lecture_links(root, remaining_notes, subject_id, write=stage, strict=True)
+        warnings.extend(_refresh_concept_notes(
+            conn, root, maps, concepts, paths, affected, [note.summary for note in remaining_notes], now,
+            write=stage, read=read, track=not dry_run, strict=True,
+        ))
+        for _, canvas_write in canvas_writes:
+            stage(*canvas_write)
+
+        unredirected_full, unredirected_bare = {}, {}
+        for lid in ordered_ids:
+            if lid in redirect_map:
+                continue
+            source = deleted_paths[lid]
+            unredirected_full[source.with_suffix("").as_posix().casefold()] = lid
+            if original_counts[source.stem.casefold()] == 1:
+                unredirected_bare[source.stem.casefold()] = lid
+        dangling_backlinks = []
+        dangling_seen: set[tuple[str, str]] = set()
+        if unredirected_full or unredirected_bare:
+            all_readable_md = {
+                migrated.get(relative, relative): relative
+                for relative in _vault_files(root, ".md", include_resources=True)
+                if migrated.get(relative, relative).as_posix().casefold() not in deleted_rel_set
+            }
+            for relative, disk_path in sorted(all_readable_md.items()):
+                final_bytes = staged[relative][1] if relative in staged else _vault_target(root, disk_path).read_bytes()
+                for hit_id in sorted(_find_dangling_backlinks(final_bytes, unredirected_full, unredirected_bare)):
+                    key = (relative.as_posix(), hit_id)
+                    if key not in dangling_seen:
+                        dangling_seen.add(key)
+                        dangling_backlinks.append({"path": relative.as_posix(), "lecture_id": hit_id})
+            unredirected_canvas_paths = {
+                deleted_paths[lid].as_posix().casefold(): lid
+                for lid in ordered_ids if lid not in redirect_map
+            }
+            for c_rel in _vault_files(root, ".canvas", include_resources=False):
+                try:
+                    c_bytes = staged[c_rel][1] if c_rel in staged else _vault_target(root, c_rel).read_bytes()
+                    c_obj = _load_canvas(c_bytes)
+                    nodes = c_obj.get("nodes", [])
+                    if not isinstance(nodes, list):
+                        continue
+                except (OSError, ValueError, RecursionError):
+                    continue
+                for node in nodes:
+                    if not isinstance(node, dict) or node.get("type") != "file":
+                        continue
+                    file_val = node.get("file")
+                    if isinstance(file_val, str) and (hit_id := unredirected_canvas_paths.get(file_val.casefold())):
+                        key = (c_rel.as_posix(), hit_id)
+                        if key not in dangling_seen:
+                            dangling_seen.add(key)
+                            dangling_backlinks.append({"path": c_rel.as_posix(), "lecture_id": hit_id})
+
+        rewritten = {relative: (original, content) for relative, (original, content) in staged.items() if content != original}
+        if journal is not None:
+            for lid in ordered_ids:
+                source = _vault_target(root, deleted_paths[lid])
+                if source.read_bytes() != delete_notes[lid].original:
+                    raise ValueError(f"Lecture changed while deleting: {deleted_paths[lid]}")
+                journal.move(source, _vault_target(root, trash_paths[lid]))
+            for relative, (original, content) in rewritten.items():
+                journal.write(_vault_target(root, relative), content, original, writer=_atomic_write)
+            for c_rel, c_write in canvas_writes:
+                if c_owner := subject_canvas_by_path.get(c_rel.as_posix().casefold()):
+                    _track_file(conn, f"canvas:{c_owner}", c_rel, c_write[1], now)
+            _sync_lecture_index(conn, root, subjects, maps, now=now, renaming_subject=subject_id)
+
+    return {
+        "subject_id": subject_id,
+        "dry_run": dry_run,
+        "deleted": [
+            {
+                "lecture_id": lid,
+                "title": delete_notes[lid].summary["title"],
+                "old_path": deleted_paths[lid].as_posix(),
+                "trash_path": trash_paths[lid].as_posix(),
+                "redirect_to": redirect_map.get(lid),
+                "demos_count": delete_notes[lid].summary["demo_count"],
+                "images_count": delete_notes[lid].summary["image_count"],
+                "user_notes_present": delete_notes[lid].user_notes_present,
+            }
+            for lid in ordered_ids
+        ],
+        "blocked_user_notes": blocked_user_notes,
+        "rewritten_files": sorted(relative.as_posix() for relative in rewritten),
+        "dangling_backlinks": dangling_backlinks,
+        "warnings": warnings,
+    }
+
+
 def _read_image_source(source_path):
     if not source_path:
         raise ValueError("image_copy requires source_path")

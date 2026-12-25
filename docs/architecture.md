@@ -41,13 +41,13 @@ flowchart TD
 | Module | Responsibility |
 | --- | --- |
 | `config.py` | Cross-platform default paths (`~/LearningOS/data/state.db`, `~/LearningOS/vault`), host profile resolution (`antigravity` / `headless`), tool disable glob filtering (`LEARNING_DISABLED_TOOLS`), and read-only enforcement (`LEARNING_READ_ONLY`). |
-| `server.py` | FastMCP stdio server (`build_server()`). Registers **25 tools** in `antigravity` mode (**19 model-visible** + **6 panel-only** for Learning Studio) and **18 model-visible tools** in `headless` mode (omitting Studio tools and `STUDIO_URI`). Caches `studio.html` with mtime-aware reload. |
+| `server.py` | FastMCP stdio server (`build_server()`). Registers **26 tools** in `antigravity` mode (**20 model-visible** + **6 panel-only** for Learning Studio) and **19 model-visible tools** in `headless` mode (omitting Studio tools and `STUDIO_URI`). Caches `studio.html` with mtime-aware reload. |
 | `db.py` | SQLite schema (v4) with automatic idempotent migrations, WAL mode, busy timeout, `BEGIN IMMEDIATE` write transactions, FTS5 trigram tables (`concepts_fts`, `cards_fts`, `lectures_fts`, `sources_fts`), and exact-ID-first `search_knowledge`. |
 | `dag.py` | Subject relations, concept prerequisite DAGs, cycle detection, binary-search diagnostic probe planning (`plan_diagnostic_probe`), and multi-hop prerequisite backtracking (`backtrack_prerequisites`). |
 | `scheduler.py` | FSRS-6 review scheduling (`py-fsrs`), dynamic scaffolding selection (`worked → faded → variant → mixed`), LRU rotation of recently attempted cards, interleaved queue construction, and `is_simulated` isolation. |
 | `triage.py` | 0-token deterministic attempt grading/triage (`record_attempt`), `hint_tier_used >= 2` FSRS lapse handling, 3-round stuck fuse, JOL (Judgment of Learning) calibration, 12-hour overnight retest tracking, and cross-subject misconception lifecycle (`resolve_misconception` + automatic reactivation on real recurrence). |
 | `lint.py` | 0-token knowledge-base auditor (`audit_knowledge_base`) checking uncovered concepts, repeated lapses, unreviewed cards, resolvable misconceptions, broken lecture attachments, and stale sync paths (fence-aware Markdown scanning). |
-| `lectures.py` & `lecture_rename_journal.py` | Course lecture CRUD (`get_lecture_note`, `save_lecture_note`, `save_learning_artifact`), SHA-256 incremental FTS5 lecture indexing, lossless batch renumbering with dry-run preview and crash-recovery journal (`rename_lectures`), and attachment management. |
+| `lectures.py` & `lecture_rename_journal.py` | Course lecture CRUD (`get_lecture_note`, `save_lecture_note`, `save_learning_artifact`), SHA-256 incremental FTS5 lecture indexing, lossless batch renumbering with dry-run preview and crash-recovery journal (`rename_lectures`), safe multi-lecture consolidation & trash removal (`delete_lectures` to `vault/.trash/` with `dry_run=True`, `user_notes` hard guard, and `redirect_to` wikilink/canvas rewriting), and attachment management. |
 | `sources.py` | Source library ingestion & search (`save_source_material`, `search_sources`) supporting PDF, Markdown, TXT, `.srt`, `.vtt` (with adjacent-overlap deduplication for rolling auto-captions), Bilibili subtitle JSON, Feishu/Tingwu exports, and Bilibili/YouTube transcripts & comments. Tags retrieved excerpts with `data_trust: "untrusted_excerpt"` and builds canonical timestamp jump URLs (`?p=X&t=SEC` / `&t=SECs`). |
 | `obsidian_sync.py` & `graph_layout.py` | Atomic Obsidian synchronization (`sync_obsidian_vault`): numbered `00`–`06` directory structure, auto-block marker preservation (fence-safe), active-first misconception ledger, layered DAG layout, and non-destructive JSON Canvas merging preserving user nodes/edges/labels. |
 | `studio.py` | State serialization and panel actions backing the 5-view offline Learning Studio MCP App. |
@@ -94,8 +94,8 @@ Only content inside explicit `<!-- learning-core:auto:start --> ... <!-- learnin
 Learning Studio is written in modular TypeScript (19 source files across `src/` and `src/views/{today,dag,analytics,mistakes,lectures}.ts`) and compiled via `esbuild` into a single offline HTML artifact (`assets/studio.html`) containing all JS, CSS, Mermaid, and KaTeX fonts.
 
 - **Zero external network calls**: Verified by automated Chromium regression tests (`tests/test_studio_ui.mjs`).
-- **5 interactive views**: Today's interleaved queue, Knowledge Graph (subject & concept DAG), FSRS Insights (mastery, forgetting warnings, JOL bias, 12h retest queue), Two-Column Mistake Ledger, and Course Lectures (step mode, cloze/mask mode, quote-to-tutor dock).
-- **Host-agnostic fallback**: For CLI-first workflows, hosts without MCP App rendering, or leaner tool budgets, set `LEARNING_HOST_PROFILE=headless` to expose only the 18 core MCP tools while keeping Obsidian as the visual workspace.
+- **5 interactive views**: Today's interleaved queue, Knowledge Graph (subject & concept DAG), FSRS Insights (mastery, forgetting warnings, JOL bias, 12h retest queue), Two-Column Mistake Ledger, and Course Lectures (collapsible multi-subject grouping, step mode, cloze/mask mode, quote-to-tutor dock, clickable `app.openLink` external links, in-pane roadmap & reading list viewer, and dual renumber/dedup-merge triggers).
+- **Host-agnostic fallback**: For CLI-first workflows, hosts without MCP App rendering, or leaner tool budgets, set `LEARNING_HOST_PROFILE=headless` to expose only the 19 core MCP tools while keeping Obsidian as the visual workspace.
 
 ---
 
@@ -117,5 +117,5 @@ To minimize idle prompt token overhead, `SKILL.md` acts as a compact router (~6 
 ## 7. Security & Isolation Model
 
 - **Path containment**: `_vault_root()` and `health_check()` resolve canonical paths and reject ancestor symlinks or traversal outside the configured vault.
-- **Read-only guard**: `LEARNING_READ_ONLY=1` blocks write tools while keeping read, search, audit, and `rename_lectures(dry_run=True)` functional.
+- **Read-only guard**: `LEARNING_READ_ONLY=1` blocks write tools while keeping read, search, audit, and `rename_lectures(dry_run=True)` / `delete_lectures(dry_run=True)` functional.
 - **Media & credential isolation**: `scripts/_media_common.py`, `scripts/bili_media.py`, and `scripts/yt_media.py` enforce that optional `--cookies-file` paths reside outside any Git repository, pass `--ignore-config` to `yt-dlp`, strip CRLF when forwarding stream headers, require HTTPS for non-loopback cloud ASR endpoints (rejecting URL userinfo/passwords and `Authorization` redirects), and restrict Bilibili sprite downloads to trusted CDN hosts.

@@ -49,7 +49,7 @@ def test_empty_studio_state_and_scope_validation(conn):
     assert studio.get_studio_state(conn, now=NOW) == {
         "active_subject_id": None, "view": "today", "as_of": NOW.isoformat(),
         "subjects": [], "queue": [], "dag": {"nodes": [], "edges": []}, "subject_graph": {"nodes": [], "edges": []},
-        "mistakes": [], "misconceptions": [], "lectures": [],
+        "mistakes": [], "misconceptions": [], "lectures": [], "roadmaps": [],
         "sources": [],
         "analytics": {"as_of": NOW.isoformat(),
                       "totals": {"new": 0, "learning": 0, "mastered": 0, "fragile": 0, "total": 0},
@@ -203,7 +203,8 @@ def test_lecture_tree_declared_links_and_lightweight_sources(conn):
     assert notes["child"]["related_lecture_ids"] == ["root"]
     assert notes["root"]["related_lecture_ids"] == []
     assert state["sources"] == [{key: saved[key] for key in (
-        "source_id", "subject_id", "title", "source_type", "chunk_count", "page_count", "vault_relative_path", "file_uri",
+        "source_id", "subject_id", "title", "source_type", "source_url", "chunk_count", "page_count",
+        "vault_relative_path", "file_uri",
     )}]
     assert "Private source body" not in json.dumps(state)
     assert len(studio.get_studio_state(conn, now=NOW)["sources"]) == 2

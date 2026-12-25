@@ -231,7 +231,7 @@ function renderDrill() {
       optionBtn.type = "button";
       optionBtn.disabled = runtime.busy || Boolean(feedback);
       const optionText = el("span", undefined, "option-text");
-      optionText.append(renderInlineMarkdown(option.text));
+      optionText.append(renderInlineMarkdown(option.text, false, false));
       optionBtn.append(el("span", letter, "option-key"), optionText);
       optionBtn.addEventListener("click", () => void submit({ selected_option_id: option.option_id }));
       optList.append(optionBtn);

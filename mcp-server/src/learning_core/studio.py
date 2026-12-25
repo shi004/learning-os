@@ -8,11 +8,13 @@ from . import dag, scheduler, triage
 from .db import utc_now
 from .graph_layout import order_layers_barycenter, topological_layers, transitive_reduction
 from .lectures import _scan_lectures, _subjects as _lecture_subjects
-from .obsidian_sync import _project_maps, _tracked_paths, _vault_root
+from .obsidian_sync import RESOURCE_DIR, _project_maps, _tracked_paths, _vault_root, _vault_target
 from .sources import list_sources
 
 VIEWS = ("today", "dag", "analytics", "mistakes", "lectures")
 MASTERY_STATES = ("new", "learning", "mastered", "fragile")
+ROADMAP_NAME = "00_路线与必读清单.md"
+ROADMAP_LIMIT = 64 * 1024
 
 
 def _validate_scope(conn, subject_id, view):
@@ -296,6 +298,67 @@ def get_launch_state(conn, subject_id=None, view="today", *, default_launch=Fals
     }
 
 
+def _roadmaps(root, subjects_list, maps, subject_id=None):
+    items = []
+    for subject in subjects_list:
+        owner = subject["subject_id"]
+        if subject_id is not None and owner != subject_id:
+            continue
+        project_map = maps.get(owner)
+        if project_map is None:
+            continue
+        relative = project_map.parent / RESOURCE_DIR / ROADMAP_NAME
+        try:
+            path = _vault_target(root, relative)
+            if not path.is_file():
+                continue
+            with path.open("rb") as file:
+                raw = file.read(ROADMAP_LIMIT + 1)
+        except (OSError, ValueError):
+            continue
+        truncated = len(raw) > ROADMAP_LIMIT
+        if truncated:
+            cut = ROADMAP_LIMIT
+            # Trim back over any trailing UTF-8 continuation bytes so multibyte chars are never split.
+            while cut > 0 and (raw[cut] & 0xC0) == 0x80:
+                cut -= 1
+            raw = raw[:cut]
+        text = raw.decode("utf-8-sig", errors="replace")
+        title = "路线与必读清单"
+        lines = text.splitlines()
+        start_idx = 0
+        if lines and lines[0].strip() == "---":
+            for idx in range(1, len(lines)):
+                if lines[idx].strip() in ("---", "..."):
+                    start_idx = idx + 1
+                    break
+        in_fence = None
+        for line in lines[start_idx:]:
+            stripped = line.strip()
+            if stripped.startswith(("```", "~~~")):
+                marker = stripped[:3]
+                if in_fence is None:
+                    in_fence = marker
+                elif in_fence == marker:
+                    in_fence = None
+                continue
+            if in_fence is None and stripped.startswith("# "):
+                heading = stripped[2:].strip()
+                if heading:
+                    title = heading
+                break
+        items.append({
+            "subject_id": owner,
+            "subject_name": subject["title"],
+            "title": title,
+            "vault_relative_path": relative.as_posix(),
+            "file_uri": path.as_uri(),
+            "content": text,
+            "truncated": truncated,
+        })
+    return items
+
+
 def get_studio_state(conn, subject_id=None, view="today", *, now=None) -> dict:
     _validate_scope(conn, subject_id, view)
     now = utc_now(now)
@@ -310,9 +373,10 @@ def get_studio_state(conn, subject_id=None, view="today", *, now=None) -> dict:
     prerequisite_edges = dag.prerequisite_edges(conn)
     subjects = _lecture_subjects(conn)
     maps = _project_maps(subjects, _tracked_paths(conn))
+    root = _vault_root()
     lectures = [
         {**lecture.summary, "related_lecture_ids": lecture.declared_related_ids}
-        for lecture in _scan_lectures(_vault_root(), subjects, maps)
+        for lecture in _scan_lectures(root, subjects, maps)
     ]
     subjects_list = _subjects(conn, concepts, recalls, now)
     return {
@@ -323,6 +387,7 @@ def get_studio_state(conn, subject_id=None, view="today", *, now=None) -> dict:
                       {subject["subject_id"]: subject["title"] for subject in subjects_list}),
         "subject_graph": _subject_graph(conn, subjects_list),
         "lectures": [lecture for lecture in lectures if subject_id is None or lecture["subject_id"] == subject_id],
+        "roadmaps": _roadmaps(root, subjects_list, maps, subject_id),
         "sources": list_sources(conn, subject_id),
         "analytics": _analytics(conn, report, now),
         "mistakes": _mistakes(conn, subject_id, concepts, prerequisite_edges),
